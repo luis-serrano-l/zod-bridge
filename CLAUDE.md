@@ -248,8 +248,9 @@ Prisma 7 specifics used here:
   freshness check (`scripts/generate-test-models.mjs` + `git diff --exit-code tests/generated`) +
   `npm pack --dry-run` on Node 22 and 24.
   `integration` job: Node 22, Docker available on the runner.
-- `compat.yml` — weekly (Monday 06:00 UTC) and manual: installs the latest `prisma`,
-  `@prisma/client`, `@prisma/adapter-pg` and `zod` over the lockfile and runs typecheck + full tests,
+- `compat.yml` — weekly (Monday 06:00 UTC) and manual: installs `@prisma/client@latest` with
+  `prisma` and `@prisma/adapter-pg` pinned to that same version (the `prisma` package's own `latest`
+  tag once pointed at an 8.0 RC, a CLI/client mismatch), plus `zod@latest`, over the lockfile and runs typecheck + full tests,
   then builds and runs the generator through that `prisma generate` (the hand-written protocol).
   A red run usually means a new error `meta` shape (see the `prisma-error-shape` skill).
 - `dependabot.yml` — weekly npm (dev deps grouped; majors of the pinned packages ignored) and

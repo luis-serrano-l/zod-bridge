@@ -24,7 +24,12 @@ jobs:
           cache: npm
 
       - run: npm ci
-      - run: npm install --no-save prisma@latest @prisma/client@latest @prisma/adapter-pg@latest zod@latest
+      # Pin the CLI and adapter to @prisma/client's `latest`: Prisma once tagged an 8.0 RC as
+      # `latest` for `prisma` only, which broke `npm ls` on a CLI/client mismatch.
+      - name: Install latest Prisma (CLI, client, adapter in lockstep) and Zod
+        run: |
+          V=$(npm view @prisma/client@latest version)
+          npm install --no-save prisma@$V @prisma/client@$V @prisma/adapter-pg@$V zod@latest
       - run: npm ls prisma @prisma/client @prisma/adapter-pg zod
       - run: npx prisma generate
       - run: npm run typecheck
