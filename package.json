@@ -1,7 +1,7 @@
 {
   "name": "zod-bridge",
   "version": "0.2.0",
-  "description": "The missing async validation layer for Zod. Typed Prisma errors + DB-aware unique validators.",
+  "description": "Typed Prisma errors (P2002, P2003, P2025, P2014) that survive Prisma upgrades, async unique validators for Zod v4, and Zod schemas generated from Prisma models.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -45,7 +45,13 @@
     "uniqueness",
     "prisma-errors",
     "error-handling",
-    "async-validation"
+    "async-validation",
+    "typed-errors",
+    "p2002",
+    "unique-constraint",
+    "prisma-generator",
+    "zod-schema",
+    "race-condition"
   ],
   "author": "luis-serrano-l (https://github.com/luis-serrano-l)",
   "repository": {
