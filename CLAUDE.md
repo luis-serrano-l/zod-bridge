@@ -9,7 +9,7 @@ scripts, CI, exports, or a design decision, update the matching section here.
 
 1. Typed Prisma error classes (`P2002` → `PrismaUniqueConstraintError`, etc.) plus `handlePrismaError`
    and `findOrThrow`.
-2. DB-aware async uniqueness validators for Zod v4 (`unique()`, `uniqueComposite()`), with Prisma
+2. DB-aware async uniqueness validators for Zod v4 (`unique()`, single-field or composite), with Prisma
    check functions (`prismaUnique`, `prismaUniqueComposite`).
 3. A schema bridge: a Prisma generator writes model descriptors, `createSchema` turns one into a
    Zod schema with both layers wired.
@@ -51,7 +51,7 @@ Run `npm run generate:models` and commit the result if you touched `prisma/schem
 ```
 src/
   index.ts                    # root entry: re-exports core only (must stay DB-free)
-  core/index.ts               # unique(), uniqueComposite(), UniqueOptions — no DB imports
+  core/index.ts               # unique(), uniqueComposite (deprecated alias), UniqueOptions — no DB imports
   adapters/prisma/
     index.ts                  # zod-bridge/prisma entry
     errors.ts                 # error classes + meta-shape parsing (the fragile part)
@@ -95,7 +95,7 @@ Adding an adapter (Drizzle, Kysely): new folder `src/adapters/<name>/`, new tsup
 ```ts
 // zod-bridge
 unique(schema, check, options?: string | { message?, excludeWhere?, path? })   // returns schema.superRefine(async ...)
-uniqueComposite === unique   // alias; the check fn receives the whole object
+uniqueComposite === unique   // @deprecated alias, still exported; docs and examples use unique() only
 type UniqueOptions<TExclude = unknown>   // TExclude = type of excludeWhere, inferred from the check fn
 
 // zod-bridge/prisma
@@ -117,7 +117,7 @@ toZodIssues(err: unknown, options?: string | { message?, path?, fields? }): z.co
 // and sets the default path; no match, unreadable fields or an empty list → undefined.
 // handlePrismaError and toZodIssues share one code→class mapping (toTyped in helpers.ts).
 prismaUnique(model, field, { primaryKey? })            // check fn for unique(); scalar or object value
-prismaUniqueComposite(model, fields, { primaryKey? })   // check fn for uniqueComposite()
+prismaUniqueComposite(model, fields, { primaryKey? })   // check fn for unique() on a composite constraint
 // Object value + primaryKey fields present (default "id") → that record is excluded (NOT) automatically.
 // prismaUnique reports at path [field] in object form. excludeWhere (typed as WhereInput) overrides.
 // Every typed error keeps the original PrismaClientKnownRequestError as `cause`.

@@ -88,7 +88,7 @@ export type ToZodIssuesOptions = {
   /**
    * Where to report the issue. Default: `[field]` for a single-field
    * constraint, `[]` (the object root) for a composite one or when the fields
-   * could not be read, the same places `unique()` / `uniqueComposite()` use.
+   * could not be read, the same places `unique()` uses.
    */
   readonly path?: readonly PropertyKey[]
   /**
@@ -146,9 +146,9 @@ export type ToZodIssuesOptions = {
  *   toZodIssues(e, { fields: ["username"], message: "Username taken" })
  *
  * @example
- * // composite constraint: same options object as uniqueComposite()
+ * // composite constraint: same options object as unique()
  * const options = { message: "Already liked", path: ["postId"] }
- * const Like = uniqueComposite(shape, prismaUniqueComposite(prisma.like, ["userId", "postId"]), options)
+ * const Like = unique(shape, prismaUniqueComposite(prisma.like, ["userId", "postId"]), options)
  * try {
  *   const data = await Like.parseAsync(req.body)
  *   await prisma.like.create({ data }).catch(handlePrismaError)
@@ -294,17 +294,17 @@ export function prismaUnique<M extends FindFirstModel>(
 }
 
 /**
- * Check fn for `uniqueComposite()`: resolves `true` when no row of `model`
+ * Check fn for `unique()` on a multi-column constraint: resolves `true` when no row of `model`
  * has this combination of `fields`. `fields` is an array, never a
  * comma-joined string. The value is the object holding them; if it also
  * carries the primary key (default `"id"`), that record is excluded.
  *
  * The issue is reported at the object root; pass `{ path: ["postId"] }` to
- * `uniqueComposite` to attach it to a field. Best-effort: pair the write with
+ * `unique()` to attach it to a field. Best-effort: pair the write with
  * `handlePrismaError`.
  *
  * @example
- * const Like = uniqueComposite(
+ * const Like = unique(
  *   z.object({ userId: z.number(), postId: z.number() }),
  *   prismaUniqueComposite(prisma.like, ["userId", "postId"]),
  *   { message: "Already liked", path: ["postId"] },

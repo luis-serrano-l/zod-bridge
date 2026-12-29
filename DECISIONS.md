@@ -55,12 +55,14 @@ Why the key is a convention: Prisma 7 exposes no primary-key info at runtime. `P
 `@@unique([userId, postId])` is common. P2002 returns multiple fields in `meta.target`. Composite is supported from Phase 1 in both the error classes (`PrismaUniqueConstraintError.fields` is a `string[]`) and the validator. Fields are always passed as arrays, never comma-separated strings, so they are order-independent and typo-safe:
 
 ```ts
-uniqueComposite(
+unique(
   z.object({ userId: z.number(), postId: z.number() }),
   prismaUniqueComposite(prisma.like, ["userId", "postId"]),
   "Already liked this post",
 )
 ```
+
+`uniqueComposite` is deprecated (owner decision, 2026-11-12). It was always `unique` under a second name: the composite behaviour lives in the check fn (`prismaUniqueComposite`), not in the wrapper, and two names for one function made agents and readers look for a difference that does not exist. The export keeps working and carries `@deprecated` in JSDoc; README, examples and `llms.txt` show only `unique()`. `prismaUniqueComposite` is not deprecated.
 
 A per-constraint message map on `handlePrismaError` (`{ unique: [{ fields, message }] }`) was considered and dropped. It would duplicate the messages already given to `unique()`, and field matching is unreliable on Prisma 7.10+ where fields are derived from the index name. Phase 4's `createSchema` owns both the validators and their messages, so it is the right place to translate race-condition slip-throughs into the same field-level error the pre-check produces.
 
@@ -103,7 +105,7 @@ try {
   compare equal with `toEqual`. The default message is the same constant `unique()` uses
   (`uniqueMessage()` in `src/internal/messages.ts` resolves it for both).
 - **Path mirrors the validators.** One field → `[field]`, as `prismaUnique` reports. Several fields
-  (composite) or none readable → `[]`, as `uniqueComposite` reports. `options.path` overrides, as
+  (composite) or none readable → `[]`, as `prismaUniqueComposite` reports. `options.path` overrides, as
   in `unique()`; it is also how a nested schema (`["user", "email"]`) is addressed.
 - **Options mirror `unique()`**: a bare string is the message. The caller passes the same message
   and path it gave the validator. This is not the per-constraint message map rejected above: it is

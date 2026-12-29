@@ -141,7 +141,7 @@ try {
 With zod-bridge:
 
 ```ts
-const LikeSchema = uniqueComposite(
+const LikeSchema = unique(
   z.object({ userId: z.number(), postId: z.number() }),
   prismaUniqueComposite(prisma.like, ["userId", "postId"]),
   "Already liked this post",
@@ -162,10 +162,9 @@ safety net for the request that loses a race (see [Race conditions](#race-condit
 
 | Import | Export | What it does |
 |---|---|---|
-| `zod-bridge` | `unique(schema, check, message \| { message?, path?, excludeWhere? })` | Wraps a schema with an async uniqueness check |
-| `zod-bridge` | `uniqueComposite(schema, check, options?)` | Same, for multi-field constraints |
+| `zod-bridge` | `unique(schema, check, message \| { message?, path?, excludeWhere? })` | Wraps a schema with an async uniqueness check, single-field or composite |
 | `zod-bridge/prisma` | `prismaUnique(model, field, { primaryKey? })` | Check fn for `unique()` |
-| `zod-bridge/prisma` | `prismaUniqueComposite(model, fields, { primaryKey? })` | Check fn for `uniqueComposite()` |
+| `zod-bridge/prisma` | `prismaUniqueComposite(model, fields, { primaryKey? })` | Check fn for `unique()` on a multi-field constraint |
 | `zod-bridge/prisma` | `handlePrismaError(e)` | Rethrows a known Prisma error as a typed class, anything else untouched |
 | `zod-bridge/prisma` | `toZodIssues(e, message \| { message?, path?, fields? })` | Zod issues for a `ZodError` or a `PrismaUniqueConstraintError` (the issue `unique()` would have produced), `undefined` for anything else |
 | `zod-bridge/prisma` | `findOrThrow(() => query)` | Throws `PrismaNotFoundError` instead of returning `null` |
@@ -241,7 +240,7 @@ is nothing to rebuild per request.
 ### Composite unique constraints
 
 ```ts
-const LikeSchema = uniqueComposite(
+const LikeSchema = unique(
   z.object({ userId: z.number(), postId: z.number() }),
   prismaUniqueComposite(prisma.like, ["userId", "postId"]),
   "Already liked this post",
@@ -254,9 +253,12 @@ The issue is reported at the root of the object; pass `{ message, path: ["postId
 argument to attach it to a field. If any of the listed fields is absent or `null`, the check is
 skipped (SQL unique constraints never conflict on `NULL`).
 
+`uniqueComposite()` is a deprecated alias of `unique()`: existing code keeps working, new code
+uses `unique()`.
+
 ### Generic check function (without Prisma)
 
-Both `unique` and `uniqueComposite` accept any async function that returns `true` (available) or `false` (taken):
+`unique` accepts any async function that returns `true` (available) or `false` (taken):
 
 ```ts
 const EmailSchema = unique(
@@ -339,7 +341,7 @@ try {
 - Pass the same options you gave the validator: a message string, or `{ message, path }`. The
   message defaults to `"Value already taken"`, like `unique()`.
 - `path` defaults to `[field]` for a single-field constraint and to `[]` (the object root) for a
-  composite one, the same places `prismaUnique` and `uniqueComposite` report. Set `path` for a
+  composite one, the same places `prismaUnique` and `prismaUniqueComposite` report. Set `path` for a
   nested schema (`["user", "email"]`) or to attach a composite conflict to a field.
 - Without `path` the path is read from the database error. That equals the path of `unique()`
   when the validator sits in a top-level `z.object` and the column is not renamed. Pass `path`
@@ -483,7 +485,7 @@ Peer dependencies: `zod ^4.0.0`, `@prisma/client ^5–7` (optional, only needed 
 
 | Import | Contents | Depends on |
 |--------|----------|------------|
-| `zod-bridge` | `unique()`, `uniqueComposite()`, ORM-agnostic | `zod` only |
+| `zod-bridge` | `unique()`, ORM-agnostic | `zod` only |
 | `zod-bridge/prisma` | Typed error classes, `handlePrismaError`, `findOrThrow`, `prismaUnique*`, `createSchema` | `zod` + `@prisma/client` |
 | `zod-bridge` binary | Prisma generator for `createSchema` (`provider = "zod-bridge"`), and `zod-bridge doctor` | nothing: neither `zod` nor `@prisma/client` is loaded |
 
@@ -539,7 +541,7 @@ To find the call sites in an existing project, run `npx zod-bridge doctor --json
 
 Two things an agent should be told at the call site:
 
-- `unique()` / `uniqueComposite()` require `parseAsync` — `.parse()` throws at runtime.
+- `unique()` requires `parseAsync` — `.parse()` throws at runtime.
 - The Zod check is best-effort; always pair it with `handlePrismaError` for the race-condition slip-through (see [Race conditions](#race-conditions)).
 
 </details>

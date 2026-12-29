@@ -3,7 +3,7 @@ import { uniqueMessage } from "../internal/messages.js"
 import { isPlainObject } from "../internal/plain-object.js"
 
 /**
- * Options of `unique()` / `uniqueComposite()`. A bare string is shorthand for
+ * Options of `unique()`. A bare string is shorthand for
  * `{ message }`.
  *
  * `TExclude` is the type of the `excludeWhere` fragment. Adapters narrow it
@@ -116,18 +116,14 @@ export function unique<TSchema extends ZodType, TExclude = unknown>(
 }
 
 /**
- * Alias of `unique()` for multi-column constraints: wrap the object so the
- * check fn receives every field. Reports at the object root unless
- * `options.path` is set. Requires `parseAsync`; pair the write with
- * `handlePrismaError`.
+ * @deprecated Use `unique()`: it is the same function and already handles
+ * multi-column constraints (wrap the object so the check fn receives every
+ * field). The alias keeps working.
  *
  * @example
- * const Like = uniqueComposite(
- *   z.object({ userId: z.number(), postId: z.number() }),
- *   prismaUniqueComposite(prisma.like, ["userId", "postId"]),
- *   { message: "Already liked", path: ["postId"] },
- * )
- * const data = await Like.parseAsync(req.body) // parseAsync, never parse
- * await prisma.like.create({ data }).catch(handlePrismaError)
+ * // before
+ * uniqueComposite(schema, prismaUniqueComposite(prisma.like, ["userId", "postId"]))
+ * // after
+ * unique(schema, prismaUniqueComposite(prisma.like, ["userId", "postId"]))
  */
 export const uniqueComposite = unique

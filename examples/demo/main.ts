@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import { PrismaPg } from "@prisma/adapter-pg"
 import { PrismaClient } from "@prisma/client"
 import { z } from "zod"
-import { unique, uniqueComposite } from "zod-bridge"
+import { unique } from "zod-bridge"
 import {
   createSchema,
   findOrThrow,
@@ -93,18 +93,18 @@ async function main(): Promise<void> {
   )
 
   // 4 ---------------------------------------------------------------------------
-  section("uniqueComposite(): multi-column unique constraints")
+  section("unique() + prismaUniqueComposite(): multi-column unique constraints")
   const post = await prisma.post.create({ data: { authorId: alice.id } })
   await prisma.like.create({ data: { userId: alice.id, postId: post.id } })
   ok(`alice liked post #${post.id}`)
 
-  const LikeSchema = uniqueComposite(
+  const LikeSchema = unique(
     z.object({ userId: z.number(), postId: z.number() }),
     prismaUniqueComposite(prisma.like, ["userId", "postId"]),
     "Already liked this post",
   )
   code(
-    `uniqueComposite(z.object({ userId, postId }), prismaUniqueComposite(prisma.like, ["userId", "postId"]))`,
+    `unique(z.object({ userId, postId }), prismaUniqueComposite(prisma.like, ["userId", "postId"]))`,
   )
   const again = await LikeSchema.safeParseAsync({ userId: alice.id, postId: post.id })
   caught(
