@@ -90,7 +90,7 @@ import { unique } from "zod-bridge"
 import { prismaUnique, handlePrismaError, toZodIssues } from "zod-bridge/prisma"
 
 const UserSchema = unique(
-  z.object({ id: z.number().optional(), email: z.email() }),
+  z.object({ email: z.email() }),
   prismaUnique(prisma.user, "email"),
   "Email already taken",
 )
