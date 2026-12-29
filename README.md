@@ -4,7 +4,8 @@
 
 # zod-bridge
 
-**The async validation layer Zod lacks.** Typed Prisma errors and DB-aware uniqueness validators for Zod v4.
+**The async validation layer Zod lacks.** Typed Prisma errors that survive Prisma upgrades,
+DB-aware uniqueness validators for Zod v4, and a Zod schema per Prisma model.
 
 [![Test](https://github.com/luis-serrano-l/zod-bridge/actions/workflows/test.yml/badge.svg)](https://github.com/luis-serrano-l/zod-bridge/actions/workflows/test.yml)
 ![Zod v4](https://img.shields.io/badge/zod-v4-3068b7)
@@ -12,11 +13,50 @@
 ![Node ≥ 22.12](https://img.shields.io/badge/node-%E2%89%A5%2022.12-3c873a)
 ![License MIT](https://img.shields.io/badge/license-MIT-blue)
 
+Which field broke the unique constraint? Where Prisma puts the answer depends on the version
+(shapes below are for Postgres, the database the integration suite runs against):
+
+| Prisma | Where the fields of a `P2002` are |
+|---|---|
+| ≤ 6, and 7 without a driver adapter | `e.meta.target` (`string \| string[]`) |
+| 7 with a driver adapter, up to 7.9 | `e.meta.driverAdapterError.cause.constraint.fields` |
+| 7.10+ with a driver adapter | only the index name: `e.meta.driverAdapterError.cause.constraint.index` (`"User_email_key"`) |
+
+Code that reads `e.meta.target` gets `undefined` on Prisma 7 with a driver adapter. zod-bridge
+reads all three shapes, and a [weekly CI run](.github/workflows/compat.yml) against the latest
+Prisma release flags the next change before your users do.
+
+```ts
+await prisma.user.create({ data }).catch(handlePrismaError)
+// throws PrismaUniqueConstraintError { fields: ["email"] } on every version above
+```
+
+On 7.10+ the fields are derived from Prisma's default index name (`User_email_key`), which is best
+effort: a constraint with a custom database name gives `fields: []`, and a column containing `_`
+is split.
+
 | You write today | With zod-bridge |
 |---|---|
 | `if (e?.code === "P2002")` plus version-specific `meta` parsing | `e instanceof PrismaUniqueConstraintError`, then `e.fields` |
 | A hand-rolled async `.refine()` with `findFirst` at every call site | `unique(z.email(), prismaUnique(prisma.user, "email"))` |
 | An extra `NOT: { id }` clause so an update doesn't conflict with itself | Automatic when the parsed object carries the id |
+
+With the [generator](#schema-bridge-createschema), one call builds the Zod schema of a model with
+a check for every `@unique` / `@@unique` among the picked fields, and `schema.toZodIssues(e)` for
+the request that loses a race:
+
+```ts
+const UserSchema = createSchema(prisma.user, UserModel, { pick: ["email"] })
+
+try {
+  const data = await UserSchema.parseAsync(req.body)
+  await prisma.user.create({ data }).catch(handlePrismaError)
+} catch (e) {
+  const issues = UserSchema.toZodIssues(e) // pre-check or lost race: the same issue
+  if (issues) return res.status(400).json({ issues })
+  throw e
+}
+```
 
 ![Request flow: a Zod uniqueness check gives a form field error, the database write is the safety net, and handlePrismaError turns a lost race into a typed error](docs/two-layers.svg)
 
