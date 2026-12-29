@@ -287,5 +287,7 @@ publishing (OIDC, no token); the Trusted Publisher entry on npmjs.com must keep 
 environment name, or `npm publish` fails with E404. Run the `release-check` skill before any
 release.
 
-Next: docs and positioning for `0.3.0`, try `createSchema` in a real app, then adapters / DB
-providers (ROADMAP.md).
+`0.3.0` (docs and positioning: README first screen, "For AI agents", `llms.txt`,
+`uniqueComposite` deprecated) is prepared in `package.json` and CHANGELOG.md; the owner tags it.
+
+Next: try `createSchema` in a real app, then adapters / DB providers (ROADMAP.md).

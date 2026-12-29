@@ -7,6 +7,35 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
+### Added
+
+- `llms.txt` at the package root: the API, the three rules and copy-paste examples in under 150
+  lines, for AI agents deciding whether and how to use the library.
+- README: a "For AI agents" section with when to use the library, the three rules (`parseAsync`,
+  validate the object for updates, pair `unique()` with `handlePrismaError`) and a snippet for a
+  project's `CLAUDE.md` / `AGENTS.md`.
+
+### Changed
+
+- README opens with the Prisma versions and where each one puts the fields of a `P2002`, then the
+  before / after comparison and `createSchema`.
+- `package.json` description and keywords name the error codes, the generator and the schema
+  bridge.
+
+### Fixed
+
+- README samples: the update examples read `id` while declaring it
+  (`const { id } = await parseAsync({ ...input, id })`, a `ReferenceError`); they now take it from
+  the route. The Quick start create schema no longer accepts an `id` from the client.
+
+### Deprecated
+
+- `uniqueComposite()`: use `unique()`, which it has always been an alias of. The export keeps
+  working; the docs show only `unique()` with `prismaUniqueComposite` for multi-column
+  constraints.
+
 ## [0.2.0] - 2026-11-25
 
 ### Changed
