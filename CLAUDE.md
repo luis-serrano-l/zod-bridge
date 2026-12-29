@@ -222,6 +222,7 @@ dropped (see DECISIONS.md); Phase 4's `createSchema` is where that translation b
 |---|---|---|
 | `typescript` | 6.x | tsup's `.d.ts` bundler crashes on TS 7.0 (compiler API returns in 7.1). `ignoreDeprecations: "6.0"` in tsconfig silences the `baseUrl` deprecation tsup's dts step triggers. |
 | `testcontainers` / `@testcontainers/postgresql` | 11.x | v12 needs Node ≥ 22.22. |
+| `@types/node` | 22.x | Matches the `engines` floor (Node ≥ 22.12): newer types would let code use APIs Node 22 lacks. |
 | `@prisma/client` peer | `^5 \|\| ^6 \|\| ^7` | Tested against 7.10+; older shapes handled by the fallbacks above. |
 
 Do not bump these without checking the reason still holds.
