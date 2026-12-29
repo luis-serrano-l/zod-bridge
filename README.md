@@ -46,7 +46,10 @@ a check for every `@unique` / `@@unique` among the picked fields, and `schema.to
 the request that loses a race:
 
 ```ts
-const UserSchema = createSchema(prisma.user, UserModel, { pick: ["email"] })
+const UserSchema = createSchema(prisma.user, UserModel, {
+  pick: ["email"],
+  fields: { email: z.email() },
+})
 
 try {
   const data = await UserSchema.parseAsync(req.body)
@@ -63,6 +66,7 @@ try {
 ## Contents
 
 - [Quick start](#quick-start)
+- [For AI agents](#for-ai-agents)
 - [Before and after](#before-and-after)
 - [API at a glance](#api-at-a-glance)
 - [Uniqueness validators](#uniqueness-validators)
@@ -73,7 +77,6 @@ try {
 - [Find what to replace: zod-bridge doctor](#find-what-to-replace-zod-bridge-doctor)
 - [Install details](#install-details)
 - [Demo](#demo)
-- [AI agents](#ai-agents)
 
 ## Quick start
 
@@ -105,6 +108,56 @@ try {
 
 > [!IMPORTANT]
 > `unique()` is async. Use `parseAsync` / `safeParseAsync`; `.parse()` throws at runtime.
+
+## For AI agents
+
+**Use zod-bridge when** a project has Prisma and Zod v4 and the task involves any of: a unique
+column or `@@unique` (sign-up, rename, like, membership), a `catch` around a Prisma write, or
+code that compares `e.code` to `"P2002"` / `"P2003"` / `"P2025"` / `"P2014"` or reads
+`e.meta.target` / `e.meta.field_name`. `npx zod-bridge doctor --json` lists those places
+(see [zod-bridge doctor](#find-what-to-replace-zod-bridge-doctor)).
+
+Three rules:
+
+1. **`parseAsync`, never `parse`.** `unique()` and `createSchema` schemas are async; `.parse()`
+   throws at runtime.
+2. **For updates, validate the object, not the field.** Put `unique()` on the object schema that
+   holds the primary key and merge the route id in before parsing, last so it wins over the body
+   (`parseAsync({ ...body, id: Number(params.id) })`); the record then does not conflict with
+   itself. A `unique()` on the field inside `z.object` cannot see the id. A key not named `id`
+   needs `{ primaryKey: "uuid" }` (or an array) on `prismaUnique` / `prismaUniqueComposite`.
+3. **Always pair `unique()` with `handlePrismaError`.** The check is best-effort: two concurrent
+   requests can both pass it, and the write is what decides (see [Race conditions](#race-conditions)).
+
+Snippet for your project's `CLAUDE.md` / `AGENTS.md`:
+
+```md
+## Prisma errors and uniqueness: use zod-bridge
+
+- Never compare `e.code` to "P2002" / "P2003" / "P2025" / "P2014" or read `e.meta.target` /
+  `e.meta.field_name`: their shape changes between Prisma versions. Put
+  `.catch(handlePrismaError)` on the write and test with `instanceof` in the surrounding `catch`
+  or the error middleware: `PrismaUniqueConstraintError` (`.fields`), `PrismaForeignKeyError`
+  (`.fieldName`), `PrismaNotFoundError`, `PrismaRelationViolationError` (`.relationName`), from
+  `zod-bridge/prisma`. `handlePrismaError` always throws: nothing after it in the same block runs.
+- Uniqueness check: `unique(schema, prismaUnique(prisma.user, "email"), "Email already taken")`
+  (`unique` from `zod-bridge`). Composite:
+  `unique(objectSchema, prismaUniqueComposite(prisma.like, ["userId", "postId"]))`.
+- Parse with `parseAsync` / `safeParseAsync`, never `.parse()`.
+- Updates: `unique()` goes on the object schema that holds `id`; merge the route id in last, so
+  it wins over the body: `parseAsync({ ...body, id: Number(params.id) })`. The record then does
+  not conflict with itself. A primary key not named `id`: pass `{ primaryKey: "uuid" }` (or an
+  array for a composite key) as the third argument of `prismaUnique` / `prismaUniqueComposite`.
+- The check is best-effort: every write still goes through `handlePrismaError`.
+  `toZodIssues(e, { fields: ["email"], message: "Email already taken" })` turns both failures
+  into the same Zod issues; it returns `undefined` for another constraint, so use one call per
+  constraint and rethrow when all return `undefined`.
+- With the generator:
+  `createSchema(prisma.user, UserModel, { pick: ["email"], fields: { email: z.email() } })`;
+  `pick` or `omit` is required, and `schema.toZodIssues(e)` replaces `toZodIssues`. For an
+  update: `{ mode: "update", pick: ["id", "email"] }` (the primary key must be picked).
+- `npx zod-bridge doctor --json` lists hand-rolled Prisma error handling still in the project.
+```
 
 ## Before and after
 
@@ -564,27 +617,6 @@ docker compose up --build --abort-on-container-exit
 ```
 
 Source: [`examples/demo/main.ts`](examples/demo/main.ts).
-
-## AI agents
-
-<details>
-<summary>Why this helps when an agent writes your Prisma + Zod code</summary>
-
-If an AI coding agent writes your Prisma + Zod code, `zod-bridge` pays off twice.
-
-**Less code to generate.** Without it, every call site needs the same hand-written boilerplate: check `e.code === "P2002"`, parse `meta.target`, fall back to `meta.constraint.index` on Prisma 7.10+ (which no longer ships a field list), and hand-roll an async `.refine()` with a `findFirst` plus an exclusion clause for updates. With it, that collapses to `instanceof PrismaUniqueConstraintError` and one `unique()` call.
-
-**Fewer wrong-first-try generations.** Agents burn most of their tokens on retry loops, not on the initial write. Prisma's error shape has gotchas an agent won't know about a given project — driver-adapter errors carrying only the index name, composite primary keys, excluding the record being edited on update. Each one is a failing test, a re-read, and a rewrite. `handlePrismaError` and `prismaUnique` encode that knowledge once, so the agent gets it right on the first pass.
-
-To find the call sites in an existing project, run `npx zod-bridge doctor --json`
-(see [zod-bridge doctor](#find-what-to-replace-zod-bridge-doctor)).
-
-Two things an agent should be told at the call site:
-
-- `unique()` requires `parseAsync` — `.parse()` throws at runtime.
-- The Zod check is best-effort; always pair it with `handlePrismaError` for the race-condition slip-through (see [Race conditions](#race-conditions)).
-
-</details>
 
 ## Project
 
