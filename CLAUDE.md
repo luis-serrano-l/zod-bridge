@@ -285,4 +285,5 @@ publishing (OIDC, no token); the Trusted Publisher entry on npmjs.com must keep 
 environment name, or `npm publish` fails with E404. Run the `release-check` skill before any
 release.
 
-Next: release, try `createSchema` in a real app, then adapters / DB providers (ROADMAP.md).
+Next: docs and positioning for `0.3.0`, try `createSchema` in a real app, then adapters / DB
+providers (ROADMAP.md).

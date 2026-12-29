@@ -428,7 +428,8 @@ in DECISIONS.md.
 - [x] Race catch layer: `schema.toZodIssues`
 - [x] Update mode excludes the record through the generated primary key
 - [x] Tests against real Prisma schema (unit, Postgres integration, demo)
-- [ ] Released and tried in a real app
+- [x] Released (`0.2.0`, 2026-11-25)
+- [ ] Tried in a real app
 
 ---
 
@@ -479,8 +480,8 @@ const EmailSchema = unique(
 | Phase 0.5 complete | ✅ | All design decisions documented in DECISIONS.md |
 | Real-project test | ⬜ | Install via `npm link` in a real project, validate API feel |
 | Phase 1 complete | ✅ published as `0.1.0` | Real-project test done, published as `0.1.0` on npm |
-| Phase 3 complete | ✅ built | Zod extension stable |
-| Phase 4 complete | ✅ built, unreleased | Schema bridge tested with real apps |
+| Phase 3 complete | ✅ published in `0.2.0` | Zod extension stable |
+| Phase 4 complete | ✅ published in `0.2.0`, real-app trial open | Schema bridge tested with real apps |
 
 ---
 
