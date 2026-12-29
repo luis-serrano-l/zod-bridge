@@ -18,6 +18,8 @@ scripts, CI, exports, or a design decision, update the matching section here.
 Long-form docs live elsewhere; do not duplicate them here:
 
 - `README.md` — user-facing API and examples
+- `llms.txt` — the same API condensed for AI agents (under 150 lines, shipped in the package);
+  update it with the README when the public API changes
 - `DECISIONS.md` — design decisions with rationale
 - `ROADMAP.md` — phases, milestone table, how to add adapters and DB providers
 

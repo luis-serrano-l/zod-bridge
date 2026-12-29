@@ -20,7 +20,7 @@ Never run `git tag`, `git push`, or `npm publish`. Report readiness and stop. Th
 3. **Tests**: `npm test` (unit + integration, needs Docker; check `docker info` first).
 4. **Build**: `npm run build`. Confirm `dist/` has the entries listed in `package.json` `exports`.
 5. **Pack contents**: `npm pack --dry-run`. Expect only `dist/`, `README.md`, `LICENSE`,
-   `package.json`. Anything else (src, tests, prisma, examples, .claude) is a FAIL.
+   `llms.txt`, `package.json`. Anything else (src, tests, prisma, examples, .claude) is a FAIL.
 6. **Package lint**: `npx publint`. Warnings and errors are FAIL.
 7. **Audit**: `npm audit --omit=dev`. Any high or critical finding is FAIL.
 8. **Demo** (verifies the packed artifact, not the source):

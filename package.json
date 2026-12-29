@@ -19,7 +19,8 @@
     "zod-bridge": "./dist/cli.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "llms.txt"
   ],
   "scripts": {
     "build": "tsup",

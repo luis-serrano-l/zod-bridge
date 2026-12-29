@@ -114,8 +114,9 @@ try {
 **Use zod-bridge when** a project has Prisma and Zod v4 and the task involves any of: a unique
 column or `@@unique` (sign-up, rename, like, membership), a `catch` around a Prisma write, or
 code that compares `e.code` to `"P2002"` / `"P2003"` / `"P2025"` / `"P2014"` or reads
-`e.meta.target` / `e.meta.field_name`. `npx zod-bridge doctor --json` lists those places
-(see [zod-bridge doctor](#find-what-to-replace-zod-bridge-doctor)).
+`e.meta.target` / `e.meta.field_name`. `npx zod-bridge doctor --json` lists the error codes and
+`meta` reads (see [zod-bridge doctor](#find-what-to-replace-zod-bridge-doctor)); hand-written
+uniqueness checks and bare `catch` blocks it does not detect.
 
 Three rules:
 
@@ -175,7 +176,7 @@ const UserSchema = z.object({ id: z.number(), email: z.email() }).superRefine(as
 })
 
 try {
-  const { id, email } = await UserSchema.parseAsync({ ...input, id })
+  const { id, email } = await UserSchema.parseAsync({ ...input, id: Number(params.id) })
   await prisma.user.update({ where: { id }, data: { email } })
 } catch (e: any) {
   if (e?.code === "P2002") {
@@ -200,7 +201,7 @@ const UserSchema = unique(
 )
 
 try {
-  const { id, email } = await UserSchema.parseAsync({ ...input, id }) // id present → own row excluded
+  const { id, email } = await UserSchema.parseAsync({ ...input, id: Number(params.id) }) // id present → own row excluded
   await prisma.user.update({ where: { id }, data: { email } })
 } catch (e) {
   handlePrismaError(e) // throws PrismaUniqueConstraintError { fields: ["email"] } or PrismaNotFoundError

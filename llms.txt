@@ -1,0 +1,149 @@
+# zod-bridge
+
+> The async validation layer Zod lacks. Typed Prisma errors that survive Prisma upgrades,
+> DB-aware uniqueness validators for Zod v4, and a Zod schema per Prisma model. ESM only,
+> Node >= 22.12, Zod v4 only (no v3), `@prisma/client` 5 to 7 as an optional peer.
+
+Install: `npm install zod-bridge`
+
+Entry points: `zod-bridge` (`unique()`, depends on `zod` only, any database client) and
+`zod-bridge/prisma` (everything that touches Prisma).
+
+## When to use it
+
+A project has Prisma and Zod v4, and the code does any of:
+
+1. compares `e.code` to `"P2002"`, `"P2003"`, `"P2025"` or `"P2014"`
+2. reads `e.meta.target` or `e.meta.field_name` (their shape changes between Prisma versions;
+   `meta.target` is missing on Prisma 7 with a driver adapter)
+3. checks that a value is not already in a unique column before a write
+4. wraps a Prisma write in a `catch`
+
+`npx zod-bridge doctor --json` lists the first two (the codes and the `meta` reads), not the
+others. Read-only, always exits 0. Output:
+`{ root, filesScanned, findings: [{ file, line, column, rule, source, replacement }], errors }`.
+
+## Three rules
+
+1. `parseAsync` / `safeParseAsync`, never `.parse()`: `unique()` and `createSchema` schemas are
+   async and `.parse()` throws at runtime.
+2. For updates, put `unique()` on the object schema that holds the primary key, and merge the
+   route id in last: `parseAsync({ ...body, id: Number(params.id) })`. The record then does not
+   conflict with itself. A `unique()` on a field inside `z.object` cannot see the id.
+3. Always pair `unique()` with `handlePrismaError`. The check is best-effort: two concurrent
+   requests can both pass it and one fails at the write.
+
+## Create with a uniqueness check
+
+```ts
+import { z } from "zod"
+import { unique } from "zod-bridge"
+import { prismaUnique, handlePrismaError, toZodIssues } from "zod-bridge/prisma"
+
+const UserSchema = unique(
+  z.object({ email: z.email() }),
+  prismaUnique(prisma.user, "email"),
+  "Email already taken",
+)
+
+try {
+  const data = await UserSchema.parseAsync(input) // field error if taken
+  await prisma.user.create({ data }).catch(handlePrismaError) // typed error if a race was lost
+} catch (e) {
+  // both failures → [{ code: "custom", message: "Email already taken", path: ["email"] }]
+  const issues = toZodIssues(e, "Email already taken")
+  if (issues) return res.status(400).json({ issues })
+  throw e
+}
+```
+
+With several unique constraints, restrict it to one:
+`toZodIssues(e, { fields: ["email"], message })` returns `undefined` for another constraint.
+
+## Update
+
+```ts
+const UserUpdate = unique(
+  z.object({ id: z.number(), email: z.email() }),
+  prismaUnique(prisma.user, "email"),
+  "Email already taken",
+)
+// route id last, so it wins over the body; id present: the record's own row is excluded
+const { id, email } = await UserUpdate.parseAsync({ ...input, id: Number(params.id) })
+await prisma.user.update({ where: { id }, data: { email } }).catch(handlePrismaError)
+```
+
+The primary key defaults to `id`. Otherwise:
+`prismaUnique(prisma.account, "email", { primaryKey: "uuid" })`, or an array for a composite key.
+`excludeWhere` (a Prisma `where` fragment, merged as `NOT`) in the options of `unique()` is the
+explicit override.
+
+## Composite unique constraint
+
+```ts
+import { prismaUniqueComposite } from "zod-bridge/prisma"
+
+const LikeSchema = unique(
+  z.object({ userId: z.number(), postId: z.number() }),
+  prismaUniqueComposite(prisma.like, ["userId", "postId"]), // an array, never "userId,postId"
+  "Already liked this post",
+)
+```
+
+The issue is reported at the object root; pass `{ message, path: ["postId"] }` to attach it to a
+field. `uniqueComposite()` is a deprecated alias of `unique()`.
+
+## Typed errors
+
+All exported from `zod-bridge/prisma`.
+
+| Prisma code | Class | Property |
+|---|---|---|
+| P2002 | `PrismaUniqueConstraintError` | `fields: string[]` |
+| P2025 | `PrismaNotFoundError` | |
+| P2003 | `PrismaForeignKeyError` | `fieldName: string` |
+| P2014 | `PrismaRelationViolationError` | `relationName: string` |
+
+- `handlePrismaError(e)` always throws: the typed class for those four codes, the original error
+  untouched for anything else. Use `.catch(handlePrismaError)` on the write and test with
+  `instanceof` in the surrounding `catch` or the error middleware. It takes no options.
+- Every typed error has `code` and keeps the original Prisma error as `cause`.
+- `findOrThrow(() => prisma.user.findUnique({ where: { id } }))` throws `PrismaNotFoundError`
+  instead of returning `null`.
+- On Prisma 7.10+ the fields come from the default index name (`User_email_key`): a constraint
+  with a custom database name gives `fields: []`, and a column containing `_` is split.
+
+## Schema from a Prisma model: createSchema
+
+In `schema.prisma`, then run `prisma generate`:
+
+```prisma
+generator zodBridge {
+  provider = "zod-bridge" // writes ./generated/zod-bridge.ts next to the schema
+}
+```
+
+```ts
+import { createSchema, handlePrismaError } from "zod-bridge/prisma"
+import { UserModel } from "./prisma/generated/zod-bridge"
+
+const UserSchema = createSchema(prisma.user, UserModel, {
+  pick: ["email"],                         // pick or omit is required
+  fields: { email: z.email() },            // override or add fields
+  unique: [{ fields: ["email"], message: "Email already taken" }],
+})
+
+// same try / catch as above, with UserSchema.toZodIssues(e) in place of toZodIssues(e, message)
+```
+
+- A uniqueness check is added for every `@unique` / `@@unique` whose fields the schema holds.
+- Update: `{ mode: "update", pick: ["id", "email"] }` makes the primary key required and the
+  rest optional.
+- Do not call `.pick()` / `.omit()` on the result: Zod throws on a schema with refinements.
+  Select with the `pick` / `omit` options.
+- `DateTime` columns accept a `Date` or an ISO 8601 string with `Z` or an offset.
+
+## Links
+
+- README: https://github.com/luis-serrano-l/zod-bridge#readme
+- Changelog: https://github.com/luis-serrano-l/zod-bridge/blob/main/CHANGELOG.md
