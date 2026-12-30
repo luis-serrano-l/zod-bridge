@@ -7,7 +7,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-29
+
+### Fixed
+
+- `zod-bridge/prisma` could not be imported in a project that uses Prisma's `prisma-client`
+  generator (client generated into the project): it imported `@prisma/client`, which throws
+  `Cannot find module '.prisma/client/default'` there, and `instanceof` would not have matched
+  the generated client's error class anyway. The adapter now imports nothing from
+  `@prisma/client` and recognises a Prisma known request error by its shape.
+
+### Added
+
+- `isPrismaKnownRequestError(err)` and the `PrismaKnownRequestError` type, the shape check the
+  adapter uses.
+
 ### Changed
+
+- The `cause` of a typed error is typed as `PrismaKnownRequestError` (`Error` with `code`,
+  `meta`, `clientVersion`) instead of Prisma's class. The `cause` of the `PrismaNotFoundError`
+  thrown by `findOrThrow` is an `Error` with that shape, no longer an instance of Prisma's class.
 
 - README: create and update use two schemas (no `id` on create, a required `id` on update)
   instead of one schema with an optional `id`, which let a client-supplied `id` on create skip the

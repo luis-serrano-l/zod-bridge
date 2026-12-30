@@ -86,7 +86,7 @@ Package exports (tsup entries must match `package.json` `exports`):
 | Import | Source | Rule |
 |---|---|---|
 | `zod-bridge` | `src/index.ts` | Never import `@prisma/client` here. Core must work with any future adapter. |
-| `zod-bridge/prisma` | `src/adapters/prisma/index.ts` | Only place that touches Prisma. |
+| `zod-bridge/prisma` | `src/adapters/prisma/index.ts` | Only place that touches Prisma. Imports nothing from `@prisma/client`, not even types (see the rule below). |
 | `bin: zod-bridge` | `src/cli.ts` | `zod-bridge doctor` when `argv[2] === "doctor"`, otherwise the Prisma generator (`provider = "zod-bridge"`; Prisma spawns it without arguments). Must import neither `zod` nor `@prisma/client`: it only reads and writes text. |
 
 Adding an adapter (Drizzle, Kysely): new folder `src/adapters/<name>/`, new tsup entry, new
@@ -101,6 +101,8 @@ uniqueComposite === unique   // @deprecated alias, still exported; docs and exam
 type UniqueOptions<TExclude = unknown>   // TExclude = type of excludeWhere, inferred from the check fn
 
 // zod-bridge/prisma
+type PrismaKnownRequestError = Error & { code; meta?; clientVersion }   // structural: the `cause` of every typed error
+isPrismaKnownRequestError(err): err is PrismaKnownRequestError   // Error + name "PrismaClientKnownRequestError" + string code
 abstract class PrismaBridgeError   { code: string }   // base of the four classes below
 class PrismaUniqueConstraintError   { code: "P2002"; fields: string[] }
 class PrismaNotFoundError           { code: "P2025" }
@@ -122,7 +124,8 @@ prismaUnique(model, field, { primaryKey? })            // check fn for unique();
 prismaUniqueComposite(model, fields, { primaryKey? })   // check fn for unique() on a composite constraint
 // Object value + primaryKey fields present (default "id") → that record is excluded (NOT) automatically.
 // prismaUnique reports at path [field] in object form. excludeWhere (typed as WhereInput) overrides.
-// Every typed error keeps the original PrismaClientKnownRequestError as `cause`.
+// Every typed error keeps the original PrismaClientKnownRequestError as `cause` (findOrThrow
+// builds a look-alike Error with name / code "P2025": it has no Prisma class to construct).
 // unique() skips the check fn when the value already has an issue at/under the check's path or
 // its path hint (any issue when there is neither). options.path overrides where the issue is
 // reported, not which field's issues cause the skip.
@@ -171,6 +174,13 @@ dropped (see DECISIONS.md); Phase 4's `createSchema` is where that translation b
 
 ## Rules that are easy to get wrong
 
+- **No import from `@prisma/client` in `src/`, runtime or type.** With the `prisma-client`
+  generator the client is generated into the project and `node_modules/.prisma/client` does not
+  exist, so `import "@prisma/client"` throws (`Cannot find module '.prisma/client/default'`) and
+  the error class is another object than the generated client's. Prisma errors are recognised by
+  shape (`isPrismaKnownRequestError` in `errors.ts`), never with `instanceof`. Found by the
+  real-app trial (2026-12-29); a unit test in `tests/prisma.test.ts` greps the sources for it.
+  Tests may import `@prisma/client`: this repo's schema uses `prisma-client-js`.
 - **`unique()` requires `parseAsync`.** It uses an async `superRefine`; `.parse()` throws at
   runtime. Every example and test must use `parseAsync` / `safeParseAsync`.
 - **The Zod check is best-effort; `handlePrismaError` is the safety net.** Two concurrent requests

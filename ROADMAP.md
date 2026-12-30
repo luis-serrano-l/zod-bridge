@@ -429,7 +429,8 @@ in DECISIONS.md.
 - [x] Update mode excludes the record through the generated primary key
 - [x] Tests against real Prisma schema (unit, Postgres integration, demo)
 - [x] Released (`0.2.0`, 2026-11-25)
-- [ ] Tried in a real app
+- [x] Tried in a real app (2026-12-29, an app on the `prisma-client` generator with `@map`ped
+      columns: found that the adapter could not be imported there, fixed in `0.3.1`)
 
 ---
 
@@ -498,10 +499,10 @@ descriptor source, following the adapter steps below. Build it when users ask fo
 |---|---|---|
 | Phase 0 complete | ✅ | Folder structure, exports, peer deps, CI configured |
 | Phase 0.5 complete | ✅ | All design decisions documented in DECISIONS.md |
-| Real-project test | ⬜ | Install via `npm link` in a real project, validate API feel |
+| Real-project test | ✅ | Install via `npm link` in a real project, validate API feel |
 | Phase 1 complete | ✅ published as `0.1.0` | Real-project test done, published as `0.1.0` on npm |
 | Phase 3 complete | ✅ published in `0.2.0` | Zod extension stable |
-| Phase 4 complete | ✅ published in `0.2.0`, real-app trial open | Schema bridge tested with real apps |
+| Phase 4 complete | ✅ published in `0.2.0`, real-app trial done | Schema bridge tested with real apps |
 
 ---
 

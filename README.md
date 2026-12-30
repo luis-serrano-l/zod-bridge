@@ -585,8 +585,12 @@ Peer dependencies: `zod ^4.0.0`, `@prisma/client ^5–7` (optional, only needed 
 | Import | Contents | Depends on |
 |--------|----------|------------|
 | `zod-bridge` | `unique()`, ORM-agnostic | `zod` only |
-| `zod-bridge/prisma` | Typed error classes, `handlePrismaError`, `findOrThrow`, `prismaUnique*`, `createSchema` | `zod` + `@prisma/client` |
+| `zod-bridge/prisma` | Typed error classes, `handlePrismaError`, `findOrThrow`, `prismaUnique*`, `createSchema` | `zod`, and your generated Prisma client |
 | `zod-bridge` binary | Prisma generator for `createSchema` (`provider = "zod-bridge"`), and `zod-bridge doctor` | nothing: neither `zod` nor `@prisma/client` is loaded |
+
+Both Prisma generators work: `prisma-client-js` (client in `node_modules`) and `prisma-client`
+(client generated into your project). `zod-bridge/prisma` never imports `@prisma/client` itself;
+it recognises Prisma's errors by their shape, so it does not matter which client threw them.
 
 The root export has no database dependency, so the validators work with any ORM or a raw query.
 Prisma is the only adapter today; others (e.g. Drizzle) can be added as `zod-bridge/<adapter>`.

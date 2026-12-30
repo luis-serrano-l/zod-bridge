@@ -1,9 +1,9 @@
-import { Prisma } from "@prisma/client"
 import { $ZodError, type $ZodIssue } from "zod/v4/core"
 import type { UniqueFn, UniqueOptions } from "../../core/index.js"
 import { uniqueMessage } from "../../internal/messages.js"
 import { isPlainObject } from "../../internal/plain-object.js"
 import {
+  isPrismaKnownRequestError,
   type PrismaBridgeError,
   PrismaForeignKeyError,
   PrismaNotFoundError,
@@ -41,7 +41,7 @@ export function handlePrismaError(err: unknown): never {
  * and `toZodIssues` both go through it.
  */
 function toTyped(err: unknown): PrismaBridgeError | undefined {
-  if (!(err instanceof Prisma.PrismaClientKnownRequestError)) return undefined
+  if (!isPrismaKnownRequestError(err)) return undefined
   switch (err.code) {
     case "P2002":
       return new PrismaUniqueConstraintError(err)
@@ -69,7 +69,9 @@ export async function findOrThrow<T>(query: () => Promise<T | null>): Promise<T>
   const result = await query()
   if (result === null) {
     throw new PrismaNotFoundError(
-      new Prisma.PrismaClientKnownRequestError("Record not found", {
+      // built by hand: constructing Prisma's class would need its runtime
+      Object.assign(new Error("Record not found"), {
+        name: "PrismaClientKnownRequestError",
         code: "P2025",
         clientVersion: "",
       }),

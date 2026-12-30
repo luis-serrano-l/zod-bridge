@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { Prisma } from "@prisma/client"
 import { describe, expect, it, vi } from "vitest"
 import { z } from "zod"
@@ -164,6 +165,76 @@ describe("prisma adapter", () => {
 
   it("findOrThrow throws on null result", async () => {
     await expect(findOrThrow(() => Promise.resolve(null))).rejects.toThrow(PrismaNotFoundError)
+  })
+
+  it("findOrThrow: the cause has the shape of a Prisma P2025", async () => {
+    const err = await findOrThrow(() => Promise.resolve(null)).catch((e: unknown) => e)
+    expect((err as Error).cause).toMatchObject({
+      name: "PrismaClientKnownRequestError",
+      code: "P2025",
+      message: "Record not found",
+    })
+    expect((err as Error).cause).toBeInstanceOf(Error)
+  })
+})
+
+// The `prisma-client` generator writes the client into the project and leaves
+// `@prisma/client` without a generated default client: importing its root
+// throws there, and the error class is another object than ours would be.
+describe("no runtime dependency on the @prisma/client root", () => {
+  // what a client generated elsewhere throws: same name and fields, another class object
+  class PrismaClientKnownRequestError extends Error {
+    override name = "PrismaClientKnownRequestError"
+    clientVersion = "0.0.0"
+    constructor(
+      readonly code: string,
+      readonly meta?: Record<string, unknown>,
+    ) {
+      super("from another copy of the runtime")
+    }
+  }
+
+  it("handlePrismaError types an error from another copy of the class", () => {
+    const original = new PrismaClientKnownRequestError("P2002", { target: ["email"] })
+    const err = (() => {
+      try {
+        handlePrismaError(original)
+      } catch (e) {
+        return e
+      }
+    })()
+    expect(err).toBeInstanceOf(PrismaUniqueConstraintError)
+    expect((err as PrismaUniqueConstraintError).fields).toEqual(["email"])
+    expect((err as Error).cause).toBe(original)
+  })
+
+  it("toZodIssues converts it too", () => {
+    const original = new PrismaClientKnownRequestError("P2002", { target: ["email"] })
+    expect(toZodIssues(original)).toEqual([
+      { code: "custom", message: "Value already taken", path: ["email"] },
+    ])
+  })
+
+  it("an error that only carries a P2002 code is not a Prisma error", () => {
+    const other = Object.assign(new Error("not prisma"), { code: "P2002" })
+    expect(() => handlePrismaError(other)).toThrow(other)
+    expect(toZodIssues(other)).toBeUndefined()
+    const lookalike = { name: "PrismaClientKnownRequestError", code: "P2002" }
+    expect(toZodIssues(lookalike)).toBeUndefined()
+  })
+
+  it("the adapter and the root entry never import @prisma/client", () => {
+    const sources = [
+      "src/index.ts",
+      "src/core/index.ts",
+      "src/adapters/prisma/index.ts",
+      "src/adapters/prisma/errors.ts",
+      "src/adapters/prisma/helpers.ts",
+      "src/adapters/prisma/schema.ts",
+    ]
+    for (const file of sources) {
+      expect(readFileSync(file, "utf8"), file).not.toMatch(/from "@prisma\/client/)
+    }
   })
 })
 

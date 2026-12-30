@@ -1,4 +1,28 @@
-import type { Prisma } from "@prisma/client"
+/**
+ * The shape of Prisma's `PrismaClientKnownRequestError`, the `cause` of every
+ * typed error. Structural on purpose: this module imports nothing from
+ * `@prisma/client`, whose root throws on import in a project that uses the
+ * `prisma-client` generator (the client lives in the project, not in
+ * `node_modules/.prisma`). An error thrown by any generated client matches.
+ */
+export type PrismaKnownRequestError = Error & {
+  readonly code: string
+  readonly meta?: Record<string, unknown> | undefined
+  readonly clientVersion: string
+}
+
+/**
+ * Whether `err` is a Prisma known request error, by shape instead of
+ * `instanceof`: the class differs per generated client and per copy of the
+ * runtime, its `name` does not.
+ */
+export function isPrismaKnownRequestError(err: unknown): err is PrismaKnownRequestError {
+  return (
+    err instanceof Error &&
+    err.name === "PrismaClientKnownRequestError" &&
+    typeof (err as { code?: unknown }).code === "string"
+  )
+}
 
 /**
  * Base of every typed error in this module: `e instanceof PrismaBridgeError`
@@ -16,7 +40,7 @@ import type { Prisma } from "@prisma/client"
 export abstract class PrismaBridgeError extends Error {
   abstract readonly code: string
 
-  constructor(message: string, original: Prisma.PrismaClientKnownRequestError) {
+  constructor(message: string, original: PrismaKnownRequestError) {
     super(message, { cause: original })
   }
 }
@@ -45,7 +69,7 @@ export class PrismaUniqueConstraintError extends PrismaBridgeError {
   /** Columns of the violated constraint; `[]` if they could not be read from `cause.meta`. */
   readonly fields: string[]
 
-  constructor(original: Prisma.PrismaClientKnownRequestError) {
+  constructor(original: PrismaKnownRequestError) {
     const fields = extractUniqueFields(original.meta)
     const where =
       fields.length > 0 ? fields.join(", ") : "(fields not readable; inspect error.cause.meta)"
@@ -113,7 +137,7 @@ function unquote(s: string): string {
 export class PrismaNotFoundError extends PrismaBridgeError {
   readonly code = "P2025"
 
-  constructor(original: Prisma.PrismaClientKnownRequestError) {
+  constructor(original: PrismaKnownRequestError) {
     const cause = original.meta?.["cause"]
     const problem = (typeof cause === "string" ? cause : "Record not found").replace(/\.$/, "")
     super(
@@ -143,7 +167,7 @@ export class PrismaForeignKeyError extends PrismaBridgeError {
   /** Foreign key column; `""` if it could not be read from `cause.meta`. */
   readonly fieldName: string
 
-  constructor(original: Prisma.PrismaClientKnownRequestError) {
+  constructor(original: PrismaKnownRequestError) {
     const name = extractForeignKeyField(original.meta)
     const where = name === "" ? "(field not readable; inspect error.cause.meta)" : name
     super(
@@ -193,7 +217,7 @@ export class PrismaRelationViolationError extends PrismaBridgeError {
   /** Prisma relation name; `""` if absent from `cause.meta`. */
   readonly relationName: string
 
-  constructor(original: Prisma.PrismaClientKnownRequestError) {
+  constructor(original: PrismaKnownRequestError) {
     const rel = original.meta?.["relation_name"]
     const name = typeof rel === "string" ? rel : ""
     const which = name === "" ? "(relation not named; inspect error.cause.meta)" : name
