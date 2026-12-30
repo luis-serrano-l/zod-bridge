@@ -301,5 +301,9 @@ release.
 
 `0.3.0` is published (2026-12-29, tag `v0.3.0`): docs and positioning (README first screen,
 "For AI agents", `llms.txt`), `uniqueComposite` deprecated.
+`0.3.1` is published (2026-12-29, tag `v0.3.1`): the adapter no longer imports `@prisma/client`,
+so it loads in projects on the `prisma-client` generator (0.3.0 and earlier do not).
 
-Next: try `createSchema` in a real app, then adapters / DB providers (ROADMAP.md).
+Next: adapters / DB providers (ROADMAP.md). Open from the real-app trial: with snake_case
+`@map` columns on Prisma 7.10+, `PrismaUniqueConstraintError.fields` is split on every `_`
+(`["join", "code"]`); `schema.toZodIssues` copes, raw `fields` readers do not.
