@@ -7,6 +7,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The demo uses Prisma's `prisma-client` generator and runs in CI (`demo` job), so a regression
+  of the 0.3.1 fix fails the build.
+
 ## [0.3.1] - 2026-12-29
 
 ### Fixed

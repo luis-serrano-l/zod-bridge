@@ -1,7 +1,8 @@
 # zod-bridge demo
 
 A tiny app that installs `zod-bridge` from a freshly packed tarball (exactly what npm users get)
-and walks through every feature against a real Postgres.
+and walks through every feature against a real Postgres. It uses Prisma's `prisma-client`
+generator (client generated into `prisma/generated/client`); CI runs it on every push.
 
 ```bash
 docker compose up --build --abort-on-container-exit

@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process"
 import { PrismaPg } from "@prisma/adapter-pg"
-import { PrismaClient } from "@prisma/client"
 import { z } from "zod"
 import { unique } from "zod-bridge"
 import {
@@ -14,6 +13,7 @@ import {
   prismaUniqueComposite,
 } from "zod-bridge/prisma"
 // written by `prisma generate` (generator zodBridge in prisma/schema.prisma)
+import { PrismaClient } from "./prisma/generated/client/client.js"
 import { UserModel } from "./prisma/generated/zod-bridge.js"
 
 // --- tiny ANSI helpers (no deps) ---------------------------------------------
@@ -39,6 +39,24 @@ function code(msg: string): void {
   console.log(`   ${dim(msg)}`)
 }
 
+// The demo is also a CI gate: a scenario that does not end as shown fails the run.
+function expect(condition: unknown, what: string): asserts condition {
+  if (!condition) throw new Error(`demo: expected ${what}`)
+}
+/** Runs a query that must fail and returns what handlePrismaError rethrows. */
+async function typedError(run: () => Promise<unknown>): Promise<unknown> {
+  try {
+    await run()
+  } catch (e) {
+    try {
+      handlePrismaError(e)
+    } catch (typed) {
+      return typed
+    }
+  }
+  throw new Error("demo: expected the query to fail")
+}
+
 // --- setup ---------------------------------------------------------------------
 const prisma = new PrismaClient({ adapter: new PrismaPg(process.env["DATABASE_URL"]!) })
 
@@ -52,17 +70,12 @@ async function main(): Promise<void> {
   const alice = await prisma.user.create({ data: { email: "alice@example.com" } })
   ok(`created user #${alice.id} alice@example.com`)
   code(`await prisma.user.create({ data: { email: "alice@example.com" } })`)
-  try {
-    await prisma.user.create({ data: { email: "alice@example.com" } })
-  } catch (e) {
-    try {
-      handlePrismaError(e)
-    } catch (typed) {
-      if (typed instanceof PrismaUniqueConstraintError) {
-        caught(`PrismaUniqueConstraintError  fields=${JSON.stringify(typed.fields)}`)
-      }
-    }
-  }
+  const duplicate = await typedError(() =>
+    prisma.user.create({ data: { email: "alice@example.com" } }),
+  )
+  expect(duplicate instanceof PrismaUniqueConstraintError, "a PrismaUniqueConstraintError")
+  expect(duplicate.fields.join() === "email", `fields ["email"]`)
+  caught(`PrismaUniqueConstraintError  fields=${JSON.stringify(duplicate.fields)}`)
 
   // 2 ---------------------------------------------------------------------------
   section("unique(): Zod checks the database before you insert")
@@ -70,9 +83,11 @@ async function main(): Promise<void> {
   code(`unique(z.email(), prismaUnique(prisma.user, "email"), "Email already taken")`)
 
   const taken = await EmailSchema.safeParseAsync("alice@example.com")
+  expect(taken.error?.issues[0]?.message === "Email already taken", "a taken email to be rejected")
   caught(`"alice@example.com" → ${yellow(taken.error?.issues[0]?.message ?? "")}`)
 
   const free = await EmailSchema.safeParseAsync("bob@example.com")
+  expect(free.success, "a free email to be valid")
   ok(`"bob@example.com" → ${free.success ? "valid" : "invalid"}`)
 
   // 3 ---------------------------------------------------------------------------
@@ -84,10 +99,12 @@ async function main(): Promise<void> {
   )
   code(`unique(z.object({ id, email }), prismaUnique(prisma.user, "email"))`)
   const own = await UserSchema.safeParseAsync({ id: alice.id, email: "alice@example.com" })
+  expect(own.success, "the own row to be valid")
   ok(
     `{ id: ${alice.id}, email: "alice@example.com" } → ${own.success ? "valid (own row excluded)" : "invalid"}`,
   )
   const other = await UserSchema.safeParseAsync({ id: alice.id + 1, email: "alice@example.com" })
+  expect(other.error?.issues[0]?.path.join() === "email", "another row to be rejected at email")
   caught(
     `{ id: ${alice.id + 1}, email: "alice@example.com" } → ${yellow(other.error?.issues[0]?.message ?? "")} at ${JSON.stringify(other.error?.issues[0]?.path)}`,
   )
@@ -107,6 +124,7 @@ async function main(): Promise<void> {
     `unique(z.object({ userId, postId }), prismaUniqueComposite(prisma.like, ["userId", "postId"]))`,
   )
   const again = await LikeSchema.safeParseAsync({ userId: alice.id, postId: post.id })
+  expect(again.error?.issues[0]?.message === "Already liked this post", "a second like rejected")
   caught(
     `{ userId: ${alice.id}, postId: ${post.id} } → ${yellow(again.error?.issues[0]?.message ?? "")}`,
   )
@@ -114,26 +132,19 @@ async function main(): Promise<void> {
   // 5 ---------------------------------------------------------------------------
   section("PrismaForeignKeyError: P2003")
   code(`await prisma.post.create({ data: { authorId: 9999 } })`)
-  try {
-    await prisma.post.create({ data: { authorId: 9999 } })
-  } catch (e) {
-    try {
-      handlePrismaError(e)
-    } catch (typed) {
-      if (typed instanceof PrismaForeignKeyError) {
-        caught(`PrismaForeignKeyError  fieldName=${JSON.stringify(typed.fieldName)}`)
-      }
-    }
-  }
+  const orphan = await typedError(() => prisma.post.create({ data: { authorId: 9999 } }))
+  expect(orphan instanceof PrismaForeignKeyError, "a PrismaForeignKeyError")
+  expect(orphan.fieldName === "authorId", `fieldName "authorId"`)
+  caught(`PrismaForeignKeyError  fieldName=${JSON.stringify(orphan.fieldName)}`)
 
   // 6 ---------------------------------------------------------------------------
   section("findOrThrow: no more null checks")
   code(`await findOrThrow(() => prisma.user.findUnique({ where: { id: 9999 } }))`)
-  try {
-    await findOrThrow(() => prisma.user.findUnique({ where: { id: 9999 } }))
-  } catch (e) {
-    if (e instanceof PrismaNotFoundError) caught(`PrismaNotFoundError  "${e.message}"`)
-  }
+  const missing = await findOrThrow(() => prisma.user.findUnique({ where: { id: 9999 } })).catch(
+    (e: unknown) => e,
+  )
+  expect(missing instanceof PrismaNotFoundError, "a PrismaNotFoundError")
+  caught(`PrismaNotFoundError  "${missing.message}"`)
 
   // 7 ---------------------------------------------------------------------------
   section("Race condition: Zod check is UX, handlePrismaError is the safety net")
@@ -145,6 +156,7 @@ async function main(): Promise<void> {
     RaceSchema.safeParseAsync("race@example.com"),
     RaceSchema.safeParseAsync("race@example.com"),
   ])
+  expect(a.success && b.success, "both requests to pass the pre-check")
   ok(`request A passed Zod: ${a.success}   request B passed Zod: ${b.success}`)
 
   code(`// both insert — Postgres lets exactly one through, handlePrismaError types the other`)
@@ -164,6 +176,7 @@ async function main(): Promise<void> {
     }
   }
   const results = await Promise.all([insert("request A"), insert("request B")])
+  expect(results.filter((r) => r.includes("inserted")).length === 1, "exactly one insert to win")
   for (const r of results) console.log(`   ${r}`)
 
   // 8 ---------------------------------------------------------------------------
@@ -193,6 +206,11 @@ async function main(): Promise<void> {
     signup("request B", { email: "carol@example.com" }),
   ])
   signups.push(await signup("request C", { email: "carol@example.com" }))
+  expect(signups.filter((r) => r.includes("inserted")).length === 1, "exactly one signup to win")
+  expect(
+    signups[1] !== undefined && signups[2]?.slice(-40) === signups[1].slice(-40),
+    "same issues",
+  )
   for (const r of signups) console.log(`   ${r}`)
 
   const PatchSchema = createSchema(prisma.user, UserModel, { mode: "update", omit: [] })
@@ -200,6 +218,7 @@ async function main(): Promise<void> {
     `createSchema(prisma.user, UserModel, { mode: "update", omit: [] })  // id required, rest optional`,
   )
   const ownPatch = await PatchSchema.safeParseAsync({ id: alice.id, email: "alice@example.com" })
+  expect(ownPatch.success, "the own row to be valid in update mode")
   ok(
     `{ id: ${alice.id}, email: "alice@example.com" } → ${ownPatch.success ? "valid (own row excluded by primary key)" : "invalid"}`,
   )

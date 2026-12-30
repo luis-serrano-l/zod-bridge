@@ -1,5 +1,8 @@
+// The client is generated into the project (prisma/generated/client), not node_modules:
+// zod-bridge must work without ever importing "@prisma/client".
 generator client {
-  provider = "prisma-client-js"
+  provider = "prisma-client"
+  output   = "./generated/client"
 }
 
 // Writes prisma/generated/zod-bridge.ts: one descriptor per model, read by createSchema().

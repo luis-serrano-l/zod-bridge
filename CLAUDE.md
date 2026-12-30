@@ -179,7 +179,8 @@ dropped (see DECISIONS.md); Phase 4's `createSchema` is where that translation b
   exist, so `import "@prisma/client"` throws (`Cannot find module '.prisma/client/default'`) and
   the error class is another object than the generated client's. Prisma errors are recognised by
   shape (`isPrismaKnownRequestError` in `errors.ts`), never with `instanceof`. Found by the
-  real-app trial (2026-12-29); a unit test in `tests/prisma.test.ts` greps the sources for it.
+  real-app trial (2026-12-29); a unit test in `tests/prisma.test.ts` greps the sources for it,
+  and the demo runs on the `prisma-client` generator, where such an import throws (CI job `demo`).
   Tests may import `@prisma/client`: this repo's schema uses `prisma-client-js`.
 - **`unique()` requires `parseAsync`.** It uses an async `superRefine`; `.parse()` throws at
   runtime. Every example and test must use `parseAsync` / `safeParseAsync`.
@@ -246,7 +247,8 @@ Do not bump these without checking the reason still holds.
   `setup.ts` sets `DATABASE_URL` and runs `prisma db push`. Pins real `meta` shapes, the race
   window (`unique()` + `handlePrismaError`), composite unique, FK, and not-found. 60s timeout.
 - **Demo** (`examples/demo`): builds and `npm pack`s the library, installs the tarball in a plain
-  consumer app, runs `prisma generate` with the `zod-bridge` generator, runs every feature against Postgres and
+  consumer app on the `prisma-client` generator (client in `prisma/generated/client`, no
+  `node_modules/.prisma/client`), runs `prisma generate` with the `zod-bridge` generator, runs every feature against Postgres and
   `npx zod-bridge doctor` on `legacy/users.ts`. Use it to verify the published artifact
   (exports map, `.d.ts`, ESM resolution), not just the source.
 
@@ -262,6 +264,8 @@ Prisma 7 specifics used here:
   freshness check (`scripts/generate-test-models.mjs` + `git diff --exit-code tests/generated`) +
   `npm pack --dry-run` on Node 22 and 24.
   `integration` job: Node 22, Docker available on the runner.
+  `demo` job: `docker compose up --build --abort-on-container-exit --exit-code-from demo` in
+  `examples/demo`: the packed tarball in a consumer app on the `prisma-client` generator.
 - `compat.yml` — weekly (Monday 06:00 UTC) and manual: installs `@prisma/client@latest` with
   `prisma` and `@prisma/adapter-pg` pinned to that same version (the `prisma` package's own `latest`
   tag once pointed at an 8.0 RC, a CLI/client mismatch), plus `zod@latest`, over the lockfile and runs typecheck + full tests,

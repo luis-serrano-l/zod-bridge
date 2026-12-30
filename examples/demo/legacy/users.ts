@@ -1,6 +1,6 @@
 // What a route looks like without zod-bridge. Never run: section 9 of main.ts points
 // `npx zod-bridge doctor legacy` at it.
-import type { PrismaClient } from "@prisma/client"
+import type { PrismaClient } from "../prisma/generated/client/client.js"
 
 type Reply = { readonly status: number; readonly body: unknown }
 

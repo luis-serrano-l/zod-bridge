@@ -53,3 +53,20 @@ jobs:
       - run: npm ci
       - run: npx prisma generate
       - run: npm run test:integration
+
+  # The packed tarball in a consumer app on the `prisma-client` generator (client generated into
+  # the project): the setup where an import of "@prisma/client" inside the adapter throws.
+  demo:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Run the demo
+        working-directory: examples/demo
+        run: docker compose up --build --abort-on-container-exit --exit-code-from demo
+
+      - name: Clean up
+        if: always()
+        working-directory: examples/demo
+        run: docker compose down -v
