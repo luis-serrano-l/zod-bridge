@@ -33,16 +33,18 @@ GitHub Actions, two workflows from day one:
 
 `.unique()` on update operations would find the record being edited and report "already taken" without this design.
 
-Decision: the exclusion is implicit. `prismaUnique` accepts the parsed object as well as the bare value; when the object carries the primary key (`id` by default, `{ primaryKey }` to override, arrays for composite keys), the check adds `NOT: { id }`. One schema serves create and update; the caller merges the route id into the body:
+Decision: the exclusion is implicit. `prismaUnique` accepts the parsed object as well as the bare value; when the object carries the primary key (`id` by default, `{ primaryKey }` to override, arrays for composite keys), the check adds `NOT: { id }`. The caller merges the route id into the body, last so it wins:
 
 ```ts
-const UserSchema = unique(
-  z.object({ id: z.number().optional(), email: z.email() }),
+const UserUpdate = unique(
+  z.object({ id: z.number(), email: z.email() }),
   prismaUnique(prisma.user, "email"),
   "Email taken",
 )
-await UserSchema.parseAsync({ ...body, id: Number(params.id) })
+await UserUpdate.parseAsync({ ...body, id: Number(params.id) })
 ```
+
+Create and update use two schemas (owner decision, 2026-12-29; the docs first showed one schema with an optional `id` for both). With a shared schema, a create route that parses the body lets the client send an `id`: the check then excludes that row, so a taken value passes the pre-check, and the client chooses the primary key. The create schema therefore has no `id`, and the update schema requires it. Both are built once at module load, so this is still not per-request ceremony. `createSchema` has `mode: "update"` for the update side; in create mode an `@default` primary key is still an optional field unless it is left out, so a create schema lists its columns with `pick`, or names the key in `omit`.
 
 Why it has to be in the parsed value: a Zod refinement only sees its own value, and Zod v4's `ParseContext` is closed (`error`, `reportInput`, `jitless`), so there is no parse-time channel for "the current record". A field-level `unique()` inside `z.object` therefore cannot see `id`; the object is wrapped instead, and the issue is reported at `path: [field]`.
 

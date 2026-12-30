@@ -7,6 +7,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- README: create and update use two schemas (no `id` on create, a required `id` on update)
+  instead of one schema with an optional `id`, which let a client-supplied `id` on create skip the
+  uniqueness check for that row.
+
 ## [0.3.0] - 2026-12-29
 
 ### Added

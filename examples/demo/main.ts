@@ -78,7 +78,7 @@ async function main(): Promise<void> {
   // 3 ---------------------------------------------------------------------------
   section("Update: editing your own record is not a conflict")
   const UserSchema = unique(
-    z.object({ id: z.number().optional(), email: z.email() }),
+    z.object({ id: z.number(), email: z.email() }),
     prismaUnique(prisma.user, "email"),
     "Email already taken",
   )

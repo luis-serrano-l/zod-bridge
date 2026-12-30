@@ -195,7 +195,7 @@ With zod-bridge:
 
 ```ts
 const UserSchema = unique(
-  z.object({ id: z.number().optional(), email: z.email() }),
+  z.object({ id: z.number(), email: z.email() }),
   prismaUnique(prisma.user, "email"),
   "Email already taken",
 )
@@ -300,25 +300,28 @@ Validate the object instead of the bare field. When the parsed value carries the
 `prismaUnique` excludes that record from the check (`NOT: { id }`) automatically:
 
 ```ts
-const UserSchema = unique(
-  z.object({ id: z.number().optional(), email: z.email() }),
-  prismaUnique(prisma.user, "email"),
+const email = prismaUnique(prisma.user, "email")
+
+const UserCreate = unique(z.object({ email: z.email() }), email, "Email already taken")
+const UserUpdate = unique(
+  z.object({ id: z.number(), email: z.email() }),
+  email,
   "Email already taken",
 )
 
-await UserSchema.parseAsync(req.body)                                   // create: plain check
-await UserSchema.parseAsync({ ...req.body, id: Number(req.params.id) }) // update: NOT: { id }
+await UserCreate.parseAsync(req.body)                                   // create: plain check
+await UserUpdate.parseAsync({ ...req.body, id: Number(req.params.id) }) // update: NOT: { id }
 ```
 
-The issue is reported at `path: ["email"]`. The same schema serves create and update, so there
-is nothing to rebuild per request.
+The issue is reported at `path: ["email"]`. Both schemas are built once, not per request. Keep
+`id` out of the create schema: an id sent by the client would exclude that row from the check
+and become the new row's primary key.
 
 <details>
 <summary>Details: where the id comes from, other primary keys, <code>excludeWhere</code></summary>
 
-- Take the id from the route or session and merge it in, as above. A body-supplied id is under
-  the client's control; if a caller games it, the insert still fails and `handlePrismaError`
-  reports it (see [Race conditions](#race-conditions)).
+- Take the id from the route or session and merge it in last, as above, so it wins over an id
+  in the body.
 - The key defaults to `id`. Pass `{ primaryKey: "uuid" }` or `{ primaryKey: ["tenantId", "slug"] }`
   for other names or composite keys. Exclusion applies only when every key field is present.
   Why an option and not detection: Prisma exposes no primary-key info at runtime. The generated
@@ -514,8 +517,9 @@ await prisma.user.update({ where: { id }, data }).catch(handlePrismaError)
 
 - **`pick` or `omit` is required**, so no schema accepts every column by accident. `pick` is an
   allow-list: a column added to the model later (`isAdmin`) stays out until you list it. Prefer
-  it for request bodies. `omit` is a deny-list (`omit: ["role", "createdAt"]`) and exposes new
-  columns until you add them; `omit: []` says "every column" on purpose. Select here: Zod refuses
+  it for request bodies. `omit` is a deny-list (`omit: ["id", "role", "createdAt"]`) and exposes new
+  columns until you add them; for a create schema it must name the primary key, or a client can
+  send an `id`; `omit: []` says "every column" on purpose. Select here: Zod refuses
   `.pick()` / `.omit()` on a schema with refinements, and `toZodIssues` exists only on the schema
   `createSchema` returns.
 - **The generated shape is the create input**: required columns are required, columns with a
