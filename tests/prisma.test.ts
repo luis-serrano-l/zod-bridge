@@ -223,6 +223,21 @@ describe("no runtime dependency on the @prisma/client root", () => {
     expect(toZodIssues(lookalike)).toBeUndefined()
   })
 
+  it("Prisma 5's NotFoundError (findUniqueOrThrow) is still typed as PrismaNotFoundError", () => {
+    // Prisma 5: `class NotFoundError extends PrismaClientKnownRequestError`, code P2025, own name
+    class NotFoundError extends PrismaClientKnownRequestError {
+      override name = "NotFoundError"
+    }
+    const original = new NotFoundError("P2025")
+    expect(() => handlePrismaError(original)).toThrow(PrismaNotFoundError)
+    // the name alone is not enough: another library's NotFoundError passes through
+    const foreign = Object.assign(new Error("no such file"), {
+      name: "NotFoundError",
+      code: "ENOENT",
+    })
+    expect(() => handlePrismaError(foreign)).toThrow(foreign)
+  })
+
   it("the adapter and the root entry never import @prisma/client", () => {
     const sources = [
       "src/index.ts",

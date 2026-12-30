@@ -102,7 +102,7 @@ type UniqueOptions<TExclude = unknown>   // TExclude = type of excludeWhere, inf
 
 // zod-bridge/prisma
 type PrismaKnownRequestError = Error & { code; meta?; clientVersion }   // structural: the `cause` of every typed error
-isPrismaKnownRequestError(err): err is PrismaKnownRequestError   // Error + name "PrismaClientKnownRequestError" + string code
+isPrismaKnownRequestError(err): err is PrismaKnownRequestError   // Error + name "PrismaClientKnownRequestError" + string code (or Prisma 5's "NotFoundError" with P2025)
 abstract class PrismaBridgeError   { code: string }   // base of the four classes below
 class PrismaUniqueConstraintError   { code: "P2002"; fields: string[] }
 class PrismaNotFoundError           { code: "P2025" }

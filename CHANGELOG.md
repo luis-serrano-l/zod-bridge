@@ -15,7 +15,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   generator (client generated into the project): it imported `@prisma/client`, which throws
   `Cannot find module '.prisma/client/default'` there, and `instanceof` would not have matched
   the generated client's error class anyway. The adapter now imports nothing from
-  `@prisma/client` and recognises a Prisma known request error by its shape.
+  `@prisma/client` and recognises a Prisma known request error by its shape. Prisma 5's
+  `NotFoundError` (from `findUniqueOrThrow`) is recognised as before.
 
 ### Added
 

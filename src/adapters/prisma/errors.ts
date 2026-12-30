@@ -14,14 +14,16 @@ export type PrismaKnownRequestError = Error & {
 /**
  * Whether `err` is a Prisma known request error, by shape instead of
  * `instanceof`: the class differs per generated client and per copy of the
- * runtime, its `name` does not.
+ * runtime, its `name` does not. Prisma 5 throws a subclass named
+ * `NotFoundError` (code P2025) from `findUniqueOrThrow` / `findFirstOrThrow`;
+ * it counts too.
  */
 export function isPrismaKnownRequestError(err: unknown): err is PrismaKnownRequestError {
-  return (
-    err instanceof Error &&
-    err.name === "PrismaClientKnownRequestError" &&
-    typeof (err as { code?: unknown }).code === "string"
-  )
+  if (!(err instanceof Error)) return false
+  const { code, clientVersion } = err as { code?: unknown; clientVersion?: unknown }
+  if (typeof code !== "string") return false
+  if (err.name === "PrismaClientKnownRequestError") return true
+  return err.name === "NotFoundError" && code === "P2025" && typeof clientVersion === "string"
 }
 
 /**
