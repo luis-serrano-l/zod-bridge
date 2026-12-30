@@ -21,6 +21,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - README opens with the Prisma versions and where each one puts the fields of a `P2002`, then the
   before / after comparison and `createSchema`.
+- README and `llms.txt` say the generator needs the Prisma 7 CLI: `prisma@8` has no
+  `prisma generate`.
 - `package.json` description and keywords name the error codes, the generator and the schema
   bridge.
 

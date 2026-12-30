@@ -115,7 +115,7 @@ All exported from `zod-bridge/prisma`.
 
 ## Schema from a Prisma model: createSchema
 
-In `schema.prisma`, then run `prisma generate`:
+In `schema.prisma`, then run `prisma generate` (the `prisma@7` CLI; `prisma@8` has no `generate`):
 
 ```prisma
 generator zodBridge {

@@ -466,7 +466,8 @@ you: a uniqueness check for every `@unique` / `@@unique`, the model's real prima
 exclusion, and one function that turns a lost race into the same issue.
 
 Prisma does not expose field types or primary keys at runtime, so the facts come from a generator.
-Add it to `schema.prisma` and run `prisma generate`:
+Add it to `schema.prisma` and run `prisma generate`. This needs the Prisma 7 CLI (`prisma@7`,
+matching `@prisma/client`): `prisma@8` has no `generate` command.
 
 ```prisma
 generator zodBridge {

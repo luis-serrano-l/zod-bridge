@@ -16,6 +16,9 @@ updates:
         update-types: [version-update:semver-major]
       - dependency-name: "@testcontainers/postgresql"
         update-types: [version-update:semver-major]
+      # The `prisma` 8 CLI has no `generate` / `db push`; @prisma/client stays on 7
+      - dependency-name: prisma
+        update-types: [version-update:semver-major]
       # Types follow the `engines` floor (Node 22), not the newest Node
       - dependency-name: "@types/node"
         update-types: [version-update:semver-major]

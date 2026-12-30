@@ -472,6 +472,26 @@ const EmailSchema = unique(
 
 ---
 
+## Prisma 8 ORM (not supported; would be a new adapter)
+
+`prisma@8` is a different product from Prisma 7: no `PrismaClient`, no `prisma generate`, no
+`P2xxx` codes or `meta`. `@prisma/client` and `@prisma/adapter-pg` have no 8.x release, so the
+peer range stays at `^7`. Probed once on 2026-12-30 with `@prisma/orm-postgres@8.0.1` on
+Postgres 16 (a probe, not a design):
+
+- Constraint errors are `SqlQueryError` with `sqlState` (`23505` unique, `23503` foreign key),
+  `constraint` (`User_email_key`, `Post_authorId_fkey`), `table` and `detail`.
+- A missing row returns `null` from `updateFirst` / `deleteFirst`; `firstOrThrow` throws
+  `RuntimeError` with code `RUNTIME.NO_ROWS`.
+- No `delegate.findFirst({ where })` (queries are `.where(...).first()`), so `prismaUnique`
+  does not apply as is.
+- A `generator` block is ignored: model descriptors would need another source.
+
+Support means `src/adapters/prisma8/` (name open) with its own error mapping, check functions and
+descriptor source, following the adapter steps below. Build it when users ask for it.
+
+---
+
 ## Milestone summary
 
 | Milestone | Status | Trigger to move forward |
