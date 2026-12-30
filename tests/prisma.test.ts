@@ -80,6 +80,34 @@ describe("prisma adapter", () => {
     expect(composite.fields).toEqual(["userId", "postId"])
   })
 
+  it("PrismaUniqueConstraintError.constraint is the index name when the error ships one", () => {
+    const index = (name: string, table: string): PrismaUniqueConstraintError =>
+      new PrismaUniqueConstraintError(
+        knownError("P2002", {
+          driverAdapterError: { cause: { constraint: { index: name }, table } },
+        }),
+      )
+    // a snake_case @map column: fields are split wrongly, the name is exact
+    const mapped = index("classes_join_code_key", "classes")
+    expect(mapped.fields).toEqual(["join", "code"])
+    expect(mapped.constraint).toBe("classes_join_code_key")
+    // a custom database name: no fields, but the constraint can still be told apart
+    const custom = index("one_like_per_user", "Like")
+    expect(custom.fields).toEqual([])
+    expect(custom.constraint).toBe("one_like_per_user")
+    expect(index('"User_email_key"', "User").constraint).toBe("User_email_key")
+
+    // shapes without an index name
+    const withFields = new PrismaUniqueConstraintError(
+      knownError("P2002", { driverAdapterError: { cause: { constraint: { fields: ["email"] } } } }),
+    )
+    expect(withFields.constraint).toBeUndefined()
+    expect(
+      new PrismaUniqueConstraintError(knownError("P2002", { target: ["email"] })).constraint,
+    ).toBeUndefined()
+    expect(new PrismaUniqueConstraintError(knownError("P2002")).constraint).toBeUndefined()
+  })
+
   it("PrismaNotFoundError instanceof check", () => {
     const err = new PrismaNotFoundError(knownError("P2025", { cause: "No User found" }))
     expect(err).toBeInstanceOf(PrismaNotFoundError)

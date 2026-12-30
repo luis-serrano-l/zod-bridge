@@ -99,7 +99,7 @@ All exported from `zod-bridge/prisma`.
 
 | Prisma code | Class | Property |
 |---|---|---|
-| P2002 | `PrismaUniqueConstraintError` | `fields: string[]` |
+| P2002 | `PrismaUniqueConstraintError` | `fields: string[]`, `constraint?: string` |
 | P2025 | `PrismaNotFoundError` | |
 | P2003 | `PrismaForeignKeyError` | `fieldName: string` |
 | P2014 | `PrismaRelationViolationError` | `relationName: string` |
@@ -110,8 +110,8 @@ All exported from `zod-bridge/prisma`.
 - Every typed error has `code` and keeps the original Prisma error as `cause`.
 - `findOrThrow(() => prisma.user.findUnique({ where: { id } }))` throws `PrismaNotFoundError`
   instead of returning `null`.
-- On Prisma 7.10+ the fields come from the default index name (`User_email_key`): a constraint
-  with a custom database name gives `fields: []`, and a column containing `_` is split.
+- On Prisma 7.10+ `fields` come from the index name: a custom constraint name gives `[]`, a
+  column containing `_` is split. Then read `e.constraint` (`"User_email_key"`, 7.10+ only).
 
 ## Schema from a Prisma model: createSchema
 

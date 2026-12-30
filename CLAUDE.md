@@ -104,7 +104,7 @@ type UniqueOptions<TExclude = unknown>   // TExclude = type of excludeWhere, inf
 type PrismaKnownRequestError = Error & { code; meta?; clientVersion }   // structural: the `cause` of every typed error
 isPrismaKnownRequestError(err): err is PrismaKnownRequestError   // Error + name "PrismaClientKnownRequestError" + string code (or Prisma 5's "NotFoundError" with P2025)
 abstract class PrismaBridgeError   { code: string }   // base of the four classes below
-class PrismaUniqueConstraintError   { code: "P2002"; fields: string[] }
+class PrismaUniqueConstraintError   { code: "P2002"; fields: string[]; constraint: string | undefined }   // constraint: DB index name, only on the 7.10+ shape
 class PrismaNotFoundError           { code: "P2025" }
 class PrismaForeignKeyError         { code: "P2003"; fieldName: string }
 class PrismaRelationViolationError  { code: "P2014"; relationName: string }
@@ -218,7 +218,8 @@ dropped (see DECISIONS.md); Phase 4's `createSchema` is where that translation b
   1. `meta.driverAdapterError.cause.constraint.fields` — Prisma 7 + driver adapter, ≤ 7.9
   2. `meta.driverAdapterError.cause.constraint.index` + `cause.table` — Prisma 7.10+, only the
      index name ships (`User_email_key`, `Post_authorId_fkey`); fields are derived by splitting on `_`
-     (best effort: a field containing `_` will split wrongly)
+     (best effort: a field containing `_` will split wrongly; the index name itself is exposed
+     as `PrismaUniqueConstraintError.constraint`, the exact value for those cases)
   3. `meta.target` (`string | string[]`) / `meta.field_name` — Prisma ≤ 6 and Prisma 7 without adapter
   Postgres quotes camelCase identifiers; always pass through `unquote`.
   When adding a new shape, add a unit test in `tests/prisma.test.ts` with the raw `meta` literal.
@@ -308,6 +309,8 @@ release.
 `0.3.1` is published (2026-12-29, tag `v0.3.1`): the adapter no longer imports `@prisma/client`,
 so it loads in projects on the `prisma-client` generator (0.3.0 and earlier do not).
 
-Next: adapters / DB providers (ROADMAP.md). Open from the real-app trial: with snake_case
-`@map` columns on Prisma 7.10+, `PrismaUniqueConstraintError.fields` is split on every `_`
-(`["join", "code"]`); `schema.toZodIssues` copes, raw `fields` readers do not.
+Unreleased (next: `0.4.0`): `PrismaUniqueConstraintError.constraint`, the raw index name, for
+the cases where `fields` is a guess (snake_case `@map` columns split on every `_`, custom
+constraint names); the demo runs on the `prisma-client` generator and in CI.
+
+Next: adapters / DB providers (ROADMAP.md).

@@ -7,6 +7,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `PrismaUniqueConstraintError.constraint`: the database name of the violated constraint
+  (`"User_email_key"`) on Prisma 7.10+ with a driver adapter, `undefined` on the older shapes.
+  Verified on Postgres only. There it is exact where `fields` is derived from that name and can be wrong: a column containing `_`
+  (`join_code` gives `fields: ["join", "code"]`) or a custom constraint name (`fields: []`).
+
 ### Changed
 
 - The demo uses Prisma's `prisma-client` generator and runs in CI (`demo` job), so a regression

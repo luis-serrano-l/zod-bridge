@@ -33,7 +33,10 @@ await prisma.user.create({ data }).catch(handlePrismaError)
 
 On 7.10+ the fields are derived from Prisma's default index name (`User_email_key`), which is best
 effort: a constraint with a custom database name gives `fields: []`, and a column containing `_`
-is split.
+is split (`join_code` → `["join", "code"]`). For those, read `e.constraint`: the constraint's
+database name (`"Class_join_code_key"`) as the driver adapter reports it on 7.10+ (verified on
+Postgres only), `undefined` on the older shapes.
+`createSchema`'s `toZodIssues` already copes with `_` columns.
 
 | You write today | With zod-bridge |
 |---|---|
@@ -268,7 +271,7 @@ safety net for the request that loses a race (see [Race conditions](#race-condit
 
 | Prisma code | Class | Extra property |
 |---|---|---|
-| `P2002` unique | `PrismaUniqueConstraintError` | `fields: string[]` |
+| `P2002` unique | `PrismaUniqueConstraintError` | `fields: string[]`, `constraint: string \| undefined` (database name, Prisma 7.10+) |
 | `P2025` not found | `PrismaNotFoundError` | |
 | `P2003` foreign key | `PrismaForeignKeyError` | `fieldName: string` |
 | `P2014` relation violation | `PrismaRelationViolationError` | `relationName: string` |

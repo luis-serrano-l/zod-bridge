@@ -50,6 +50,8 @@ describe("P2002 — single field unique (real Postgres meta shape)", () => {
     } catch (e) {
       expect(e).toBeInstanceOf(PrismaUniqueConstraintError)
       expect((e as PrismaUniqueConstraintError).fields).toEqual(["email"])
+      // Prisma 7.10+ with a driver adapter ships the index name
+      expect((e as PrismaUniqueConstraintError).constraint).toBe("User_email_key")
     }
   })
 })
@@ -213,6 +215,7 @@ describe("P2002 — composite unique (uniqueComposite)", () => {
     } catch (e) {
       expect(e).toBeInstanceOf(PrismaUniqueConstraintError)
       expect((e as PrismaUniqueConstraintError).fields).toEqual(["userId", "postId"])
+      expect((e as PrismaUniqueConstraintError).constraint).toBe("Like_userId_postId_key")
     }
   })
 

@@ -68,6 +68,16 @@ unique(
 
 A per-constraint message map on `handlePrismaError` (`{ unique: [{ fields, message }] }`) was considered and dropped. It would duplicate the messages already given to `unique()`, and field matching is unreliable on Prisma 7.10+ where fields are derived from the index name. Phase 4's `createSchema` owns both the validators and their messages, so it is the right place to translate race-condition slip-throughs into the same field-level error the pre-check produces.
 
+### `constraint` next to `fields` (2026-12-30)
+
+On Prisma 7.10+ only the index name ships, and it is ambiguous: `Class_join_code_key` is one
+column `join_code` or two columns `join` and `code`. Without the schema the split cannot be made
+right, so `fields` stays best effort and `PrismaUniqueConstraintError.constraint` exposes the
+name as it arrived (`undefined` on the shapes that carry fields instead). It is passed through
+unchecked and verified on Postgres only: another driver adapter may fill that key differently. Found by the real-app
+trial on snake_case `@map` columns. `createSchema` has the column names from the descriptor and
+matches them joined with `_`, so its `toZodIssues` needs no change.
+
 ## Race condition handling
 
 Async refine + DB insert is two queries with a race window. Two concurrent requests can both pass the refine and one fails at insert.

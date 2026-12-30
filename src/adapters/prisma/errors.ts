@@ -51,7 +51,8 @@ export abstract class PrismaBridgeError extends Error {
  * P2002: a write hit a unique constraint. `fields` lists the columns
  * (`["email"]`, or `["userId", "postId"]` for a composite). It is empty when
  * the Prisma version ships a `meta` shape this library cannot read; the raw
- * error is still at `cause`.
+ * error is still at `cause`. `constraint` is the constraint's database name
+ * on Prisma 7.10+ with a driver adapter.
  *
  * A `unique()` pre-check does not make this impossible: two concurrent requests
  * can both pass validation, and one then fails here. Always handle both.
@@ -70,6 +71,16 @@ export class PrismaUniqueConstraintError extends PrismaBridgeError {
   readonly code = "P2002"
   /** Columns of the violated constraint; `[]` if they could not be read from `cause.meta`. */
   readonly fields: string[]
+  /**
+   * Database name of the violated constraint (`"User_email_key"`), when the
+   * error ships it: Prisma 7.10+ with a driver adapter. `undefined` on the
+   * older shapes. It is the value the driver adapter reports, verified on
+   * Postgres only (other adapters may put something else there). On Postgres
+   * it is exact where `fields` is a guess: a column containing `_`
+   * (`join_code`) arrives split in `fields`, and a constraint with a custom
+   * name (`@@unique(map: "...")`) gives `fields: []`.
+   */
+  readonly constraint: string | undefined
 
   constructor(original: PrismaKnownRequestError) {
     const fields = extractUniqueFields(original.meta)
@@ -81,6 +92,7 @@ export class PrismaUniqueConstraintError extends PrismaBridgeError {
     )
     this.name = "PrismaUniqueConstraintError"
     this.fields = fields
+    this.constraint = extractConstraintName(original.meta)
   }
 }
 
@@ -105,6 +117,12 @@ function extractUniqueFields(meta: Record<string, unknown> | undefined): string[
   if (typeof target === "string") return [unquote(target)]
 
   return []
+}
+
+function extractConstraintName(meta: Record<string, unknown> | undefined): string | undefined {
+  const cause = (meta?.["driverAdapterError"] as { cause?: DriverAdapterCause } | undefined)?.cause
+  const index = cause?.constraint?.index
+  return typeof index === "string" ? unquote(index) : undefined
 }
 
 // Prisma names unique indexes `<Table>_<field>[_<field>...]_key`. Best effort:
