@@ -207,9 +207,11 @@ async function main(): Promise<void> {
   ])
   signups.push(await signup("request C", { email: "carol@example.com" }))
   expect(signups.filter((r) => r.includes("inserted")).length === 1, "exactly one signup to win")
+  // either A or B wins the race: compare the two rejected results, whichever they are
+  const rejected = signups.filter((r) => !r.includes("inserted")).map((r) => r.slice(-40))
   expect(
-    signups[1] !== undefined && signups[2]?.slice(-40) === signups[1].slice(-40),
-    "same issues",
+    rejected.length === 2 && rejected[0] === rejected[1],
+    "the lost race and the pre-check to give the same issues",
   )
   for (const r of signups) console.log(`   ${r}`)
 
