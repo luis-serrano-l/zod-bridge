@@ -309,7 +309,7 @@ release.
 `0.3.1` is published (2026-12-29, tag `v0.3.1`): the adapter no longer imports `@prisma/client`,
 so it loads in projects on the `prisma-client` generator (0.3.0 and earlier do not).
 
-Unreleased (next: `0.4.0`): `PrismaUniqueConstraintError.constraint`, the raw index name, for
+`0.4.0` (2026-12-30, tag `v0.4.0`): `PrismaUniqueConstraintError.constraint`, the raw index name, for
 the cases where `fields` is a guess (snake_case `@map` columns split on every `_`, custom
 constraint names); the demo runs on the `prisma-client` generator and in CI.
 
