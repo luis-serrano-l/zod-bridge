@@ -29,9 +29,9 @@ jobs:
       - name: Install latest Prisma (CLI, client, adapter in lockstep) and Zod
         run: |
           V=$(npm view @prisma/client@latest version)
-          npm install --no-save prisma@$V @prisma/client@$V @prisma/adapter-pg@$V zod@latest
-      - run: npm ls prisma @prisma/client @prisma/adapter-pg zod
-      - run: npx prisma generate
+          npm install --no-save prisma@$V @prisma/client@$V @prisma/adapter-pg@$V @prisma/adapter-better-sqlite3@$V zod@latest
+      - run: npm ls prisma @prisma/client @prisma/adapter-pg @prisma/adapter-better-sqlite3 zod
+      - run: npm run generate:clients
       - run: npm run typecheck
       - run: npm test
       # the generator speaks Prisma's protocol by hand: run it through the newest `prisma generate`

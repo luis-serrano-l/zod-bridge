@@ -29,10 +29,12 @@ jobs:
           cache: npm
 
       - run: npm ci
-      - run: npx prisma generate
+      - run: npm run generate:clients
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run test:unit
+      # real SQLite, a file in the temp directory: no Docker
+      - run: npm run test:sqlite
       - run: npm run build
       - name: Generated test descriptors are current
         run: node scripts/generate-test-models.mjs && git diff --exit-code tests/generated
@@ -51,7 +53,7 @@ jobs:
           cache: npm
 
       - run: npm ci
-      - run: npx prisma generate
+      - run: npm run generate:clients
       - run: npm run test:integration
 
   # The packed tarball in a consumer app on the `prisma-client` generator (client generated into
