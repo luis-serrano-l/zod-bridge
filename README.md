@@ -46,8 +46,8 @@ columns and the custom constraint names from your Prisma schema.
 | An extra `NOT: { id }` clause so an update doesn't conflict with itself | Automatic when the parsed object carries the id |
 
 With the [generator](#schema-bridge-createschema), one call builds the Zod schema of a model with
-a check for every `@unique` / `@@unique` among the picked fields, and `schema.toZodIssues(e)` for
-the request that loses a race:
+a check for every `@unique` / `@@unique` among the picked fields, and `schema.safeWrite` parses,
+writes and reports the request that loses a race, with no `try`:
 
 ```ts
 const UserSchema = createSchema(prisma.user, UserModel, {
@@ -55,14 +55,10 @@ const UserSchema = createSchema(prisma.user, UserModel, {
   fields: { email: z.email() },
 })
 
-try {
-  const data = await UserSchema.parseAsync(req.body)
-  await prisma.user.create({ data }).catch(handlePrismaError)
-} catch (e) {
-  const issues = UserSchema.toZodIssues(e) // pre-check or lost race: the same issue
-  if (issues) return res.status(400).json({ issues })
-  throw e
-}
+const result = await UserSchema.safeWrite(req.body, (data) => prisma.user.create({ data }))
+if (!result.success) return res.status(400).json({ issues: result.issues })
+// pre-check or lost race: the same issue. Anything else is thrown as a typed error.
+res.status(201).json(result.data)
 ```
 
 ![Request flow: a Zod uniqueness check gives a form field error, the database write is the safety net, and handlePrismaError turns a lost race into a typed error](docs/two-layers.svg)
@@ -663,6 +659,9 @@ const prisma = new PrismaClient({
   adapter: new PrismaPg(process.env.DATABASE_URL),
 })
 ```
+
+MySQL and SQLite work the same way with `@prisma/adapter-mariadb` and
+`@prisma/adapter-better-sqlite3` (see [Supported databases](#supported-databases)).
 
 Prisma 5/6 users: no changes needed — `new PrismaClient()` works as before.
 

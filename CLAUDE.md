@@ -5,14 +5,14 @@ scripts, CI, exports, or a design decision, update the matching section here.
 
 ## What this is
 
-**zod-bridge** — the async validation layer Zod lacks. Two things:
+**zod-bridge** — the async validation layer Zod lacks. Four things:
 
 1. Typed Prisma error classes (`P2002` → `PrismaUniqueConstraintError`, etc.) plus `handlePrismaError`
    and `findOrThrow`.
 2. DB-aware async uniqueness validators for Zod v4 (`unique()`, single-field or composite), with Prisma
    check functions (`prismaUnique`, `prismaUniqueComposite`).
 3. A schema bridge: a Prisma generator writes model descriptors, `createSchema` turns one into a
-   Zod schema with both layers wired.
+   Zod schema with both layers wired, and `schema.safeWrite` runs parse + write in one call.
 4. `zod-bridge doctor`: a read-only CLI that lists hand-rolled Prisma error handling in a project.
 
 Long-form docs live elsewhere; do not duplicate them here:
@@ -30,7 +30,7 @@ npm run build            # tsup → dist/ (ESM only, .d.ts bundled)
 npm run lint             # biome check: format + lint for *.ts and *.json (config: biome.json)
 npm run format           # same, applying safe fixes
 npm run typecheck        # tsc --noEmit -p tsconfig.test.json: src + tests, strict
-npm test                 # vitest run — unit + integration (integration needs Docker)
+npm test                 # vitest run — unit + Postgres + MySQL + SQLite (Postgres and MySQL need Docker)
 npm run test:unit        # tests/*.test.ts — no DB, no Docker, fast
 npm run test:integration # tests/integration/postgres.test.ts — real Postgres via testcontainers
 npm run test:mysql       # tests/integration/mysql.test.ts — real MySQL 8.4 via testcontainers
