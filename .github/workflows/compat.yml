@@ -29,8 +29,8 @@ jobs:
       - name: Install latest Prisma (CLI, client, adapter in lockstep) and Zod
         run: |
           V=$(npm view @prisma/client@latest version)
-          npm install --no-save prisma@$V @prisma/client@$V @prisma/adapter-pg@$V @prisma/adapter-better-sqlite3@$V zod@latest
-      - run: npm ls prisma @prisma/client @prisma/adapter-pg @prisma/adapter-better-sqlite3 zod
+          npm install --no-save prisma@$V @prisma/client@$V @prisma/adapter-pg@$V @prisma/adapter-better-sqlite3@$V @prisma/adapter-mariadb@$V zod@latest
+      - run: npm ls prisma @prisma/client @prisma/adapter-pg @prisma/adapter-better-sqlite3 @prisma/adapter-mariadb zod
       - run: npm run generate:clients
       - run: npm run typecheck
       - run: npm test

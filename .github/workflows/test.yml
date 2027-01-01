@@ -55,6 +55,7 @@ jobs:
       - run: npm ci
       - run: npm run generate:clients
       - run: npm run test:integration
+      - run: npm run test:mysql
 
   # The packed tarball in a consumer app on the `prisma-client` generator (client generated into
   # the project): the setup where an import of "@prisma/client" inside the adapter throws.

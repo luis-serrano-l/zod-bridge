@@ -187,6 +187,42 @@ describe("prisma adapter", () => {
     expect(err.fieldName).toBe("authorId")
   })
 
+  it("PrismaForeignKeyError reads driver-adapter constraint.fields (MySQL, Prisma 7.10)", () => {
+    // raw meta of Prisma 7.10.1 + @prisma/adapter-mariadb on MySQL 8.4
+    const err = new PrismaForeignKeyError(
+      knownError("P2003", {
+        modelName: "Post",
+        driverAdapterError: {
+          name: "DriverAdapterError",
+          cause: {
+            originalCode: "1452",
+            originalMessage:
+              "Cannot add or update a child row: a foreign key constraint fails (`test`.`Post`, CONSTRAINT `Post_authorId_fkey` FOREIGN KEY (`authorId`) REFERENCES `User` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE)",
+            kind: "ForeignKeyConstraintViolation",
+            constraint: { fields: ["authorId"] },
+          },
+        },
+      }),
+    )
+    expect(err.fieldName).toBe("authorId")
+
+    const fields = (value: unknown) =>
+      new PrismaForeignKeyError(
+        knownError("P2003", { driverAdapterError: { cause: { constraint: { fields: value } } } }),
+      ).fieldName
+    // a multi-column foreign key: every column, in one string
+    expect(fields(["tenantId", '"userId"'])).toBe("tenantId, userId")
+    // unreadable: empty, never a crash
+    expect(fields([])).toBe("")
+    expect(fields([1])).toBe("")
+    // SQLite ships `constraint: { foreignKey: {} }`: it does not name the column
+    expect(
+      new PrismaForeignKeyError(
+        knownError("P2003", { driverAdapterError: { cause: { constraint: { foreignKey: {} } } } }),
+      ).fieldName,
+    ).toBe("")
+  })
+
   it("PrismaForeignKeyError strips the table prefix using cause.table", () => {
     const err = new PrismaForeignKeyError(
       knownError("P2003", {

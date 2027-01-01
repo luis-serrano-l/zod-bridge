@@ -178,8 +178,10 @@ export class PrismaNotFoundError extends PrismaBridgeError {
 /**
  * P2003: a foreign key constraint failed. On create/update the referenced
  * record does not exist; on delete other records still reference this one.
- * `fieldName` is the foreign key column (`"authorId"`), or `""` when the
- * Prisma version ships a `meta` shape this library cannot read.
+ * `fieldName` is the foreign key column (`"authorId"`; the columns of a
+ * multi-column key joined with `", "` on MySQL), or `""` when the error does
+ * not name it: always on SQLite, or when the Prisma version ships a `meta`
+ * shape this library cannot read.
  *
  * @example
  * try {
@@ -206,17 +208,25 @@ export class PrismaForeignKeyError extends PrismaBridgeError {
   }
 }
 
-// Prisma ≤6 and Prisma 7 without adapter: meta.field_name
-// Prisma 7 with driver adapter (7.10+): meta.driverAdapterError.cause.constraint.index,
+// Prisma 7 with driver adapter, MySQL: meta.driverAdapterError.cause.constraint.fields
+// (several for a multi-column foreign key: joined with ", ").
+// Prisma 7 with driver adapter (7.10+), Postgres: meta.driverAdapterError.cause.constraint.index,
 // named `<Table>_<field>_fkey` by Prisma. The table prefix is stripped using cause.table
 // when it ships; otherwise up to the first underscore (wrong for a table containing `_`).
+// Prisma ≤6 and Prisma 7 without adapter: meta.field_name
+// SQLite ships `constraint: { foreignKey: {} }`: the database does not name the column.
 function extractForeignKeyField(meta: Record<string, unknown> | undefined): string {
-  const fieldName = meta?.["field_name"]
-  if (typeof fieldName === "string") return fieldName
-
   const cause = (meta?.["driverAdapterError"] as { cause?: DriverAdapterCause } | undefined)?.cause
+  const driverFields = cause?.constraint?.fields
+  if (isStringArray(driverFields) && driverFields.length > 0) {
+    return driverFields.map(unquote).join(", ")
+  }
+
   const index = cause?.constraint?.index
-  if (typeof index !== "string" || !index.endsWith("_fkey")) return ""
+  if (typeof index !== "string" || !index.endsWith("_fkey")) {
+    const fieldName = meta?.["field_name"]
+    return typeof fieldName === "string" ? fieldName : ""
+  }
   const withoutSuffix = index.slice(0, -"_fkey".length)
   const table = typeof cause?.table === "string" ? unquote(cause.table) : undefined
   if (table !== undefined && withoutSuffix.startsWith(`${table}_`)) {
