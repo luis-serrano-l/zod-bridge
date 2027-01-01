@@ -80,6 +80,42 @@ describe("prisma adapter", () => {
     expect(composite.fields).toEqual(["userId", "postId"])
   })
 
+  it("an unexpected meta shape never makes the handler throw something else", () => {
+    const metas: Record<string, unknown>[] = [
+      { target: [1, null] },
+      { target: ["email", 2] },
+      { target: 42 },
+      { driverAdapterError: { cause: { constraint: { fields: [{ name: "email" }] } } } },
+      { driverAdapterError: { cause: { constraint: { fields: ["email", undefined] } } } },
+      { driverAdapterError: { cause: { constraint: { index: 7 }, table: 7 } } },
+      { driverAdapterError: { cause: null } },
+      { driverAdapterError: "boom" },
+    ]
+    for (const meta of metas) {
+      const original = knownError("P2002", meta)
+      let thrown: unknown
+      try {
+        handlePrismaError(original)
+      } catch (err) {
+        thrown = err
+      }
+      expect(thrown).toBeInstanceOf(PrismaUniqueConstraintError)
+      expect((thrown as PrismaUniqueConstraintError).fields).toEqual([])
+      expect((thrown as PrismaUniqueConstraintError).cause).toBe(original)
+      expect(toZodIssues(original)).toEqual([
+        { code: "custom", message: "Value already taken", path: [] },
+      ])
+    }
+    // an unreadable first shape falls through to the next one
+    const mixed = new PrismaUniqueConstraintError(
+      knownError("P2002", {
+        driverAdapterError: { cause: { constraint: { fields: [1] } } },
+        target: ["email"],
+      }),
+    )
+    expect(mixed.fields).toEqual(["email"])
+  })
+
   it("PrismaUniqueConstraintError.constraint is the index name when the error ships one", () => {
     const index = (name: string, table: string): PrismaUniqueConstraintError =>
       new PrismaUniqueConstraintError(

@@ -107,16 +107,23 @@ type DriverAdapterCause = {
 function extractUniqueFields(meta: Record<string, unknown> | undefined): string[] {
   const cause = (meta?.["driverAdapterError"] as { cause?: DriverAdapterCause } | undefined)?.cause
   const driverFields = cause?.constraint?.fields
-  if (Array.isArray(driverFields)) return (driverFields as string[]).map(unquote)
+  if (isStringArray(driverFields)) return driverFields.map(unquote)
 
   const fromIndex = fieldsFromIndexName(cause?.constraint?.index, cause?.table)
   if (fromIndex.length > 0) return fromIndex
 
   const target = meta?.["target"]
-  if (Array.isArray(target)) return (target as string[]).map(unquote)
+  if (isStringArray(target)) return target.map(unquote)
   if (typeof target === "string") return [unquote(target)]
 
   return []
+}
+
+// `meta` is untyped and changes between Prisma versions: a shape that is not
+// the expected one is unreadable (the next fallback is tried), never a crash
+// inside the error handler.
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string")
 }
 
 function extractConstraintName(meta: Record<string, unknown> | undefined): string | undefined {
