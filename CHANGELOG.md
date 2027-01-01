@@ -7,6 +7,40 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
+Rerun `prisma generate` after upgrading: the length limits and the custom constraint names come
+from the regenerated descriptors.
+
+### Added
+
+- `schema.safeWrite(input, write)` on the schema `createSchema` returns: parses the input, runs
+  the write and resolves to `{ success: true, data }` or `{ success: false, issues }`, with no
+  `try` in the route. A lost race on a unique constraint of the schema becomes the issue the
+  pre-check adds; any other error is thrown, Prisma errors as their typed class; a `ZodError`
+  thrown inside the write is rethrown, never reported as a validation error of the request.
+- MySQL and SQLite are tested: the suite runs against real MySQL 8.4 (`@prisma/adapter-mariadb`)
+  and SQLite (`@prisma/adapter-better-sqlite3`) next to Postgres. The README has a "Supported
+  databases" table of what each typed error carries per database.
+- `PrismaForeignKeyError.fieldName` on MySQL with Prisma 7.10 (it was `""`): the driver ships the
+  column names, several joined with `", "`.
+- A unique constraint with a custom database name (`@@unique([a, b], map: "my_name")`) is matched
+  by `createSchema`: the generator writes the name into the descriptor (`constraints`), so a lost
+  race on Prisma 7.10+ gives the pre-check's issue instead of being rethrown.
+- `toZodIssues(e, { constraint })`: restricts the conversion to the constraint with that database
+  name. With `fields` next to it, the name decides when the error carries one and `fields` when
+  it does not (SQLite, older Prisma).
+- The generator turns `@db.VarChar(n)` / `@db.Char(n)` into a length limit on Postgres, MySQL and
+  CockroachDB, so an over-long string fails validation with Zod's `too_big` at the field instead
+  of failing the write with `P2000`. It counts characters as the database does (12 emoji fit a
+  `VarChar(12)`), which `z.string().max(n)` does not.
+
+### Fixed
+
+- An unexpected `meta` shape (a non-string entry in `constraint.fields` or `meta.target`) made
+  `handlePrismaError` throw a `TypeError` in place of the Prisma error. It now gives
+  `fields: []`.
+
 ## [0.4.0] - 2026-12-30
 
 ### Added

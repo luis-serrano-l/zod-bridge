@@ -352,4 +352,8 @@ so it loads in projects on the `prisma-client` generator (0.3.0 and earlier do n
 the cases where `fields` is a guess (snake_case `@map` columns split on every `_`, custom
 constraint names); the demo runs on the `prisma-client` generator and in CI.
 
-Next: adapters / DB providers (ROADMAP.md).
+`0.5.0` is prepared, not published (version and CHANGELOG dated 2027-01-01; the owner tags):
+`schema.safeWrite`, MySQL and SQLite suites, custom constraint names in `createSchema`,
+`toZodIssues({ constraint })`, `@db.VarChar(n)` length limits, guarded `meta` parsing.
+
+Next: adapters (Drizzle / Kysely) when users ask (ROADMAP.md).

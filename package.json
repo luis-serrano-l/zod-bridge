@@ -1,6 +1,6 @@
 {
   "name": "zod-bridge",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Typed Prisma errors (P2002, P2003, P2025, P2014) that survive Prisma upgrades, async unique validators for Zod v4, and Zod schemas generated from Prisma models.",
   "type": "module",
   "main": "./dist/index.js",
