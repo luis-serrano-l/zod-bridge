@@ -503,7 +503,7 @@ descriptor source, following the adapter steps below. Build it when users ask fo
 | Phase 1 complete | ✅ published as `0.1.0` | Real-project test done, published as `0.1.0` on npm |
 | Phase 3 complete | ✅ published in `0.2.0` | Zod extension stable |
 | Phase 4 complete | ✅ published in `0.2.0`, real-app trial done | Schema bridge tested with real apps |
-| MySQL and SQLite verified, `safeWrite` | ✅ prepared as `0.5.0` (owner tags) | Suites on real MySQL 8.4 and SQLite next to Postgres |
+| MySQL and SQLite verified, `safeWrite` | ✅ published in `0.5.0` | Suites on real MySQL 8.4 and SQLite next to Postgres |
 | More adapters (Drizzle, Kysely) | not started | Users ask for one |
 
 ---
