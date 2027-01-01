@@ -104,6 +104,17 @@ export type ToZodIssuesOptions = {
    * several). Ignored for a `ZodError`.
    */
   readonly fields?: readonly string[]
+  /**
+   * Convert only a conflict on the constraint with this database name
+   * (`"one_room_per_teacher"`), compared with
+   * `PrismaUniqueConstraintError.constraint`. For a constraint with a custom
+   * name (`map: "..."`), whose fields cannot be read from the error on Prisma
+   * 7.10+. Never matches an error that ships no constraint name (older Prisma
+   * versions): give `fields` as well. With both, the name decides when the
+   * error ships one, and `fields` only when it does not. Ignored for a
+   * `ZodError`.
+   */
+  readonly constraint?: string
 }
 
 /**
@@ -172,7 +183,12 @@ export function toZodIssues(
   if (!(conflict instanceof PrismaUniqueConstraintError)) return undefined
 
   const opts = typeof options === "object" ? options : {}
-  if (opts.fields !== undefined && !sameFields(conflict.fields, opts.fields)) return undefined
+  if (opts.constraint !== undefined && conflict.constraint !== undefined) {
+    // Both sides name the constraint: exact, where the error's fields are a guess.
+    if (conflict.constraint !== opts.constraint) return undefined
+  } else if (opts.fields !== undefined || opts.constraint !== undefined) {
+    if (opts.fields === undefined || !sameFields(conflict.fields, opts.fields)) return undefined
+  }
 
   // With a guard the caller's names are the reliable ones (the error's may be
   // split on `_`); without it, the error's are all there is.

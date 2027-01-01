@@ -38,6 +38,24 @@ export const LikeModel = defineModel({
   unique: [["userId", "postId"]],
 })
 
+export const ClassroomModel = defineModel({
+  name: "Classroom",
+  shape: {
+    id: z.int().optional(),
+    joinCode: z.string(),
+    teacher: z.string(),
+    room: z.string(),
+  },
+  primaryKey: ["id"],
+  unique: [["joinCode"], ["teacher", "room"]],
+  columns: {
+    joinCode: "join_code",
+  },
+  constraints: {
+    one_room_per_teacher: ["teacher", "room"],
+  },
+})
+
 export const EventModel = defineModel({
   name: "Event",
   shape: {

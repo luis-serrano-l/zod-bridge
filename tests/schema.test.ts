@@ -264,6 +264,71 @@ describe("createSchema().toZodIssues — the race window reports what the pre-ch
     ).toBeUndefined()
   })
 
+  it("matches a constraint with a custom database name by that name", async () => {
+    const RoomModel = defineModel({
+      name: "Room",
+      shape: { id: z.int().optional(), teacher: z.string(), room: z.string() },
+      primaryKey: ["id"],
+      unique: [["teacher", "room"]],
+      constraints: { one_room_per_teacher: ["teacher", "room"] },
+    })
+    const named = (index: string) =>
+      new Prisma.PrismaClientKnownRequestError("mock", {
+        code: "P2002",
+        clientVersion: "0.0.0",
+        // Prisma 7.10+ ships only the index name: nothing to derive fields from
+        meta: { driverAdapterError: { cause: { constraint: { index }, table: "Room" } } },
+      })
+    const taken = { teacher: "ada", room: "1" }
+    const Room = createSchema(delegate("Room", [taken]), RoomModel, {
+      omit: ["id"],
+      unique: [{ fields: ["room", "teacher"], message: "Room taken", path: ["room"] }],
+    })
+    const refine = await Room.safeParseAsync(taken)
+    expect(refine.error?.issues).toEqual([
+      { code: "custom", message: "Room taken", path: ["room"] },
+    ])
+    expect(Room.toZodIssues(named("one_room_per_teacher"))).toEqual(refine.error?.issues)
+    expect(Room.toZodIssues(named("another_name"))).toBeUndefined()
+
+    // a schema that does not hold the constraint leaves its error alone
+    const NoRoom = createSchema(delegate("Room"), RoomModel, { pick: ["teacher"] })
+    expect(NoRoom.toZodIssues(named("one_room_per_teacher"))).toBeUndefined()
+
+    // an error without a constraint name (older Prisma) still matches by fields
+    expect(Room.toZodIssues(p2002(["teacher", "room"]))).toEqual(refine.error?.issues)
+  })
+
+  it("custom names: every name of a field group matches, and a name wins over guessed fields", () => {
+    const TModel = defineModel({
+      name: "T",
+      shape: { a: z.string(), b: z.string() },
+      primaryKey: [],
+      unique: [["a"], ["a", "b"]],
+      // two column orders of one group, and a name that reads like the default name of [a]
+      constraints: { a_only: ["a"], T_a_key: ["a", "b"], b_then_a: ["b", "a"] },
+    })
+    const named = (index: string) =>
+      new Prisma.PrismaClientKnownRequestError("mock", {
+        code: "P2002",
+        clientVersion: "0.0.0",
+        meta: { driverAdapterError: { cause: { constraint: { index }, table: "T" } } },
+      })
+    const T = createSchema(delegate("T"), TModel, {
+      omit: [],
+      unique: [
+        { fields: ["a"], message: "a taken" },
+        { fields: ["a", "b"], message: "pair taken" },
+      ],
+    })
+    const pair = [{ code: "custom", message: "pair taken", path: [] }]
+    expect(T.toZodIssues(named("T_a_key"))).toEqual(pair)
+    expect(T.toZodIssues(named("b_then_a"))).toEqual(pair)
+    expect(T.toZodIssues(named("a_only"))).toEqual([
+      { code: "custom", message: "a taken", path: ["a"] },
+    ])
+  })
+
   it("a schema without unique constraints still passes a ZodError through", async () => {
     const NoUnique = createSchema(delegate("Account"), AccountModel, { pick: ["role"] })
     const error = await NoUnique.parseAsync({ role: 1 }).catch((e: unknown) => e)

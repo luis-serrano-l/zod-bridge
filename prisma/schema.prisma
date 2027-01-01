@@ -25,6 +25,18 @@ model Like {
   @@unique([userId, postId])
 }
 
+// Names the database sees differently from the model: a renamed table, a snake_case
+// column and a constraint with a custom name.
+model Classroom {
+  id       Int    @id @default(autoincrement())
+  joinCode String @unique @map("join_code") @db.VarChar(12)
+  teacher  String
+  room     String
+
+  @@unique([teacher, room], map: "one_room_per_teacher")
+  @@map("classes")
+}
+
 model Event {
   id       Int      @id @default(autoincrement())
   startsAt DateTime

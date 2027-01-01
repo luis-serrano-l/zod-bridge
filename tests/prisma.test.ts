@@ -558,6 +558,40 @@ describe("toZodIssues", () => {
     expect(toZodIssues(p2002({ target: ["email"] }), { fields: [] })).toBeUndefined()
   })
 
+  it("constraint guard: matches the database name of the constraint", () => {
+    // a custom name (`map: "..."`): no fields can be derived from it
+    const err = p2002({
+      driverAdapterError: {
+        cause: { constraint: { index: "one_room_per_teacher" }, table: "classes" },
+      },
+    })
+    expect(err.fields).toEqual([])
+    expect(
+      toZodIssues(err, { constraint: "one_room_per_teacher", message: "Taken", path: ["room"] }),
+    ).toEqual([{ code: "custom", message: "Taken", path: ["room"] }])
+    expect(toZodIssues(err, { constraint: "one_room_per_teacher" })?.[0]?.path).toEqual([])
+    expect(toZodIssues(err, { constraint: "another_name" })).toBeUndefined()
+
+    // with `fields` too: the name decides when the error ships one, the fields when it does not;
+    // the caller's fields set the default path
+    const both = { constraint: "one_room_per_teacher", fields: ["teacher", "room"] }
+    expect(toZodIssues(err, both)?.[0]?.path).toEqual([])
+    expect(toZodIssues(p2002({ target: ["room", "teacher"] }), both)?.[0]?.path).toEqual([])
+    expect(toZodIssues(p2002({ target: ["email"] }), both)).toBeUndefined()
+    // a custom name that reads like a default one: the guessed fields do not win over the name
+    const lookalike = p2002({
+      driverAdapterError: { cause: { constraint: { index: "T_a_key" }, table: "T" } },
+    })
+    expect(lookalike.fields).toEqual(["a"])
+    expect(toZodIssues(lookalike, { fields: ["a"], constraint: "a_only" })).toBeUndefined()
+    expect(toZodIssues(lookalike, { fields: ["a"] })?.[0]?.path).toEqual(["a"])
+
+    // an error that ships no constraint name never matches by name
+    expect(
+      toZodIssues(p2002({ target: ["email"] }), { constraint: "User_email_key" }),
+    ).toBeUndefined()
+  })
+
   it("handlePrismaError and toZodIssues agree on what a raw error is", () => {
     for (const code of ["P2002", "P2025", "P2003", "P2014", "P1001"]) {
       const raw = knownError(code, { target: ["email"] })

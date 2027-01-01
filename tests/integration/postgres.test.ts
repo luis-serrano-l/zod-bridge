@@ -14,9 +14,18 @@ import {
   toZodIssues,
 } from "../../src/adapters/prisma/index.js"
 import { unique, uniqueComposite } from "../../src/core/index.js"
-import { EventModel, LikeModel, UserModel } from "../generated/zod-bridge.js"
+import { ClassroomModel, EventModel, LikeModel, UserModel } from "../generated/zod-bridge.js"
 
 let prisma: PrismaClient
+
+/** The typed error `handlePrismaError` throws for `err`. */
+function toTypedError(err: unknown): unknown {
+  try {
+    handlePrismaError(err)
+  } catch (typed) {
+    return typed
+  }
+}
 
 beforeAll(async () => {
   const url = process.env["DATABASE_URL"]!
@@ -29,7 +38,9 @@ afterAll(async () => {
 })
 
 beforeEach(async () => {
-  await prisma.$executeRawUnsafe(`TRUNCATE "User", "Post", "Like" RESTART IDENTITY CASCADE`)
+  await prisma.$executeRawUnsafe(
+    `TRUNCATE "User", "Post", "Like", "classes" RESTART IDENTITY CASCADE`,
+  )
 })
 
 describe("P2002 — single field unique (real Postgres meta shape)", () => {
@@ -360,6 +371,63 @@ describe("createSchema — generated descriptors against real Postgres", () => {
       caught = e
     }
     expect(NoEmail.toZodIssues(caught)).toBeUndefined()
+  })
+
+  it("@map column on a @@map table: the database names differ, the issue is the same", async () => {
+    const ClassroomSchema = createSchema(prisma.classroom, ClassroomModel, {
+      omit: ["id"],
+      unique: [{ fields: ["joinCode"], message: "Code taken" }],
+    })
+    const input = { joinCode: "abc123", teacher: "ada", room: "1" }
+    await prisma.classroom.create({ data: await ClassroomSchema.parseAsync(input) })
+
+    const refine = await ClassroomSchema.safeParseAsync({ ...input, room: "2" })
+    expect(refine.error?.issues).toEqual([
+      { code: "custom", message: "Code taken", path: ["joinCode"] },
+    ])
+
+    let caught: unknown
+    try {
+      await prisma.classroom.create({ data: { ...input, room: "2" } })
+    } catch (e) {
+      caught = e
+    }
+    const cause = (caught as { meta: { driverAdapterError: { cause: unknown } } }).meta
+      .driverAdapterError.cause
+    expect(cause).toMatchObject({
+      constraint: { index: "classes_join_code_key" },
+      originalCode: "23505",
+    })
+    const typed = toTypedError(caught) as PrismaUniqueConstraintError
+    // the index name is all Postgres ships: the column arrives split on `_`
+    expect(typed.fields).toEqual(["join", "code"])
+    expect(typed.constraint).toBe("classes_join_code_key")
+    expect(ClassroomSchema.toZodIssues(caught)).toEqual(refine.error?.issues)
+  })
+
+  it('a constraint with a custom database name (map: "...") is matched by that name', async () => {
+    const ClassroomSchema = createSchema(prisma.classroom, ClassroomModel, {
+      omit: ["id"],
+      unique: [{ fields: ["teacher", "room"], message: "Room taken", path: ["room"] }],
+    })
+    const input = { joinCode: "abc123", teacher: "ada", room: "1" }
+    await prisma.classroom.create({ data: await ClassroomSchema.parseAsync(input) })
+
+    const refine = await ClassroomSchema.safeParseAsync({ ...input, joinCode: "other" })
+    expect(refine.error?.issues).toEqual([
+      { code: "custom", message: "Room taken", path: ["room"] },
+    ])
+
+    let caught: unknown
+    try {
+      await prisma.classroom.create({ data: { ...input, joinCode: "other" } })
+    } catch (e) {
+      caught = e
+    }
+    const typed = toTypedError(caught) as PrismaUniqueConstraintError
+    expect(typed.fields).toEqual([])
+    expect(typed.constraint).toBe("one_room_per_teacher")
+    expect(ClassroomSchema.toZodIssues(caught)).toEqual(refine.error?.issues)
   })
 
   it("DateTime: accepts what Prisma accepts (Date, ISO string with Z or offset) and outputs a Date", async () => {

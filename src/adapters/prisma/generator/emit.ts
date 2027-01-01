@@ -34,10 +34,22 @@ export type DmmfEnum = {
   readonly values: readonly { readonly name: string }[]
 }
 
+/** The slice of a DMMF index the emitter reads. */
+export type DmmfIndex = {
+  readonly model: string
+  /** `id`, `unique`, `normal` or `fulltext`. */
+  readonly type: string
+  /** The name given with `map: "..."`. Absent when the database name is the default one. */
+  readonly dbName?: string | null
+  readonly fields: readonly { readonly name: string }[]
+}
+
 /** The slice of a DMMF datamodel the emitter reads. */
 export type DmmfDatamodel = {
   readonly models: readonly DmmfModel[]
   readonly enums?: readonly DmmfEnum[]
+  /** Every index of every model. Absent from the DMMF of older Prisma versions. */
+  readonly indexes?: readonly DmmfIndex[]
 }
 
 export type EmitOptions = {
@@ -101,7 +113,11 @@ function list(names: readonly string[]): string {
   return `[${names.map((name) => JSON.stringify(name)).join(", ")}]`
 }
 
-function modelSource(model: DmmfModel, enums: ReadonlyMap<string, DmmfEnum>): string {
+function modelSource(
+  model: DmmfModel,
+  enums: ReadonlyMap<string, DmmfEnum>,
+  indexes: readonly DmmfIndex[],
+): string {
   if (!IDENTIFIER.test(model.name)) {
     throw new Error(`zod-bridge: model name ${JSON.stringify(model.name)} is not an identifier`)
   }
@@ -126,6 +142,18 @@ function modelSource(model: DmmfModel, enums: ReadonlyMap<string, DmmfEnum>): st
     return true
   })
   const columns = fields.filter(({ field }) => typeof field.dbName === "string")
+  // Custom database names of the constraints above: the only thing a Prisma
+  // 7.10+ error says about such a constraint.
+  const named = indexes.flatMap((index) => {
+    const names = index.fields.map((field) => field.name)
+    const emitted = seen.has(JSON.stringify([...names].sort()))
+    return index.model === model.name &&
+      index.type === "unique" &&
+      typeof index.dbName === "string" &&
+      emitted
+      ? [{ dbName: index.dbName, names }]
+      : []
+  })
 
   const lines = [
     `export const ${model.name}Model = defineModel({`,
@@ -140,6 +168,13 @@ function modelSource(model: DmmfModel, enums: ReadonlyMap<string, DmmfEnum>): st
     lines.push(
       "  columns: {",
       ...columns.map(({ field }) => `    ${key(field.name)}: ${JSON.stringify(field.dbName)},`),
+      "  },",
+    )
+  }
+  if (named.length > 0) {
+    lines.push(
+      "  constraints: {",
+      ...named.map(({ dbName, names }) => `    ${key(dbName)}: ${list(names)},`),
       "  },",
     )
   }
@@ -159,7 +194,7 @@ export function emitModels(datamodel: DmmfDatamodel, options: EmitOptions = {}):
     'import { z } from "zod"',
     `import { defineModel } from ${JSON.stringify(options.importPath ?? DEFAULT_IMPORT_PATH)}`,
   ].join("\n")
-  const models = datamodel.models.map((model) => modelSource(model, enums))
+  const models = datamodel.models.map((model) => modelSource(model, enums, datamodel.indexes ?? []))
   const usesDateTime = datamodel.models.some((model) =>
     model.fields.some((field) => field.kind === "scalar" && field.type === "DateTime"),
   )

@@ -204,6 +204,48 @@ export const AModel = defineModel({`)
     expect(source).toContain('  unique: [["name"], ["a", "b"]],\n')
   })
 
+  it('emits the database name of a unique constraint that has a custom one (map: "...")', () => {
+    const source = emitModels({
+      models: [
+        {
+          name: "Room",
+          uniqueFields: [["teacher", "room"]],
+          fields: [
+            { name: "code", kind: "scalar", type: "String", isRequired: true, isUnique: true },
+            { name: "teacher", kind: "scalar", type: "String", isRequired: true },
+            { name: "room", kind: "scalar", type: "String", isRequired: true },
+            { name: "spot", kind: "unsupported", type: "geometry", isRequired: true },
+          ],
+        },
+        {
+          name: "Other",
+          fields: [{ name: "a", kind: "scalar", type: "Int", isRequired: true, isUnique: true }],
+        },
+      ],
+      indexes: [
+        { model: "Room", type: "id", fields: [{ name: "code" }] },
+        // default name: not in the DMMF, nothing to emit
+        { model: "Room", type: "unique", fields: [{ name: "code" }] },
+        {
+          model: "Room",
+          type: "unique",
+          dbName: "one-room",
+          fields: [{ name: "teacher" }, { name: "room" }],
+        },
+        // not a unique constraint, another model, a field without a column schema
+        { model: "Room", type: "normal", dbName: "by_teacher", fields: [{ name: "teacher" }] },
+        { model: "Other", type: "unique", dbName: "other_a", fields: [{ name: "a" }] },
+        { model: "Room", type: "unique", dbName: "one_spot", fields: [{ name: "spot" }] },
+      ],
+    })
+    expect(source).toContain(
+      '  unique: [["code"], ["teacher", "room"]],\n  constraints: {\n    "one-room": ["teacher", "room"],\n  },\n})',
+    )
+    expect(source).toContain('  unique: [["a"]],\n  constraints: {\n    other_a: ["a"],\n  },\n})')
+    expect(source).not.toContain("one_spot")
+    expect(source).not.toContain("by_teacher")
+  })
+
   it("drops a key or constraint that names a field without a column schema", () => {
     const source = emitModels({
       models: [

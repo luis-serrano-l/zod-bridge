@@ -27,6 +27,11 @@ export type ModelDescriptor<TShape extends Shape = Shape, TKey extends string = 
   readonly unique: readonly (readonly string[])[]
   /** Database column of each `@map`ped field. */
   readonly columns?: Readonly<Record<string, string>>
+  /**
+   * Fields of each unique constraint that has a custom database name
+   * (`@@unique([teacher, room], map: "one_room_per_teacher")`), by that name.
+   */
+  readonly constraints?: Readonly<Record<string, readonly string[]>>
 }
 
 /**
@@ -259,12 +264,21 @@ export function createSchema<
     if (rule?.path !== undefined) reported.path = rule.path
 
     schema = unique(schema, check as UniqueFn<unknown>, reported as UniqueOptions)
-    conversions.push({
+    const conversion: ToZodIssuesOptions = {
       ...reported,
       // The database reports column names; the issue is reported at the field.
       fields: group.map((name) => descriptor.columns?.[name] ?? name),
       path: rule?.path ?? (rest.length === 0 ? [first] : []),
-    })
+    }
+    // A custom database name is all the error says about such a constraint.
+    // Several constraints can cover the same fields (two column orders), each
+    // with its own name. Named conversions go first: a name is exact, the
+    // fields read from an error are a guess.
+    const dbNames = Object.entries(descriptor.constraints ?? {})
+      .filter(([, names]) => sameSet(names, group))
+      .map(([dbName]) => dbName)
+    conversions.unshift(...dbNames.map((constraint) => ({ ...conversion, constraint })))
+    if (dbNames.length === 0) conversions.push(conversion)
   }
 
   const bridge: SchemaBridge = {
