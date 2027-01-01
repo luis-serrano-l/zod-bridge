@@ -4,10 +4,8 @@
 > DB-aware uniqueness validators for Zod v4, and a Zod schema per Prisma model. ESM only,
 > Node >= 22.12, Zod v4 only (no v3), `@prisma/client` 5 to 7 as an optional peer.
 
-Install: `npm install zod-bridge`
-
-Entry points: `zod-bridge` (`unique()`, depends on `zod` only, any database client) and
-`zod-bridge/prisma` (everything that touches Prisma).
+Install: `npm install zod-bridge`. Entry points: `zod-bridge` (`unique()`, depends on `zod`
+only, any database client) and `zod-bridge/prisma` (everything that touches Prisma).
 
 ## When to use it
 
@@ -30,8 +28,8 @@ others. Read-only, always exits 0. Output:
 2. For updates, put `unique()` on the object schema that holds the primary key, and merge the
    route id in last: `parseAsync({ ...body, id: Number(params.id) })`. The record then does not
    conflict with itself. A `unique()` on a field inside `z.object` cannot see the id.
-3. Always pair `unique()` with `handlePrismaError`. The check is best-effort: two concurrent
-   requests can both pass it and one fails at the write.
+3. Always pair `unique()` with `handlePrismaError` (or use `safeWrite`, below). The check is
+   best-effort: two concurrent requests can both pass it and one fails at the write.
 
 ## Create with a uniqueness check
 
@@ -90,8 +88,7 @@ const LikeSchema = unique(
 )
 ```
 
-The issue is reported at the object root; pass `{ message, path: ["postId"] }` to attach it to a
-field. `uniqueComposite()` is a deprecated alias of `unique()`.
+Reported at the object root; `{ message, path: ["postId"] }` attaches it to a field.
 
 ## Typed errors
 
@@ -110,8 +107,8 @@ All exported from `zod-bridge/prisma`.
 - Every typed error has `code` and keeps the original Prisma error as `cause`.
 - `findOrThrow(() => prisma.user.findUnique({ where: { id } }))` throws `PrismaNotFoundError`
   instead of returning `null`.
-- On Prisma 7.10+ `fields` come from the index name: a custom constraint name gives `[]`, a
-  column containing `_` is split. Then read `e.constraint` (`"User_email_key"`, 7.10+ only).
+- On Prisma 7.10+ (Postgres, MySQL) `fields` come from the index name: a custom constraint name
+  gives `[]`, a column containing `_` is split. Then read `e.constraint` (`"User_email_key"`).
 
 ## Schema from a Prisma model: createSchema
 
@@ -124,7 +121,7 @@ generator zodBridge {
 ```
 
 ```ts
-import { createSchema, handlePrismaError } from "zod-bridge/prisma"
+import { createSchema } from "zod-bridge/prisma"
 import { UserModel } from "./prisma/generated/zod-bridge"
 
 const UserSchema = createSchema(prisma.user, UserModel, {
@@ -132,16 +129,19 @@ const UserSchema = createSchema(prisma.user, UserModel, {
   fields: { email: z.email() },            // override or add fields
   unique: [{ fields: ["email"], message: "Email already taken" }],
 })
-
-// same try / catch as above, with UserSchema.toZodIssues(e) in place of toZodIssues(e, message)
+// no try: parses, writes, and reports a lost race as the issue of the pre-check
+const result = await UserSchema.safeWrite(input, (data) => prisma.user.create({ data }))
+if (!result.success) return res.status(400).json({ issues: result.issues })
 ```
 
+- `safeWrite` → `{ success: true, data }` (what the callback returned) or `{ success: false,
+  issues }`. Anything else is thrown, Prisma errors typed (no `.catch(handlePrismaError)`).
 - A uniqueness check is added for every `@unique` / `@@unique` whose fields the schema holds.
-- Update: `{ mode: "update", pick: ["id", "email"] }` makes the primary key required and the
-  rest optional.
-- Do not call `.pick()` / `.omit()` on the result: Zod throws on a schema with refinements.
-  Select with the `pick` / `omit` options.
-- `DateTime` columns accept a `Date` or an ISO 8601 string with `Z` or an offset.
+- Update: `{ mode: "update", pick: ["id", "email"] }` (primary key required, the rest optional),
+  then `safeWrite({ ...body, id }, ({ id, ...data }) => prisma.user.update({ where: { id }, data }))`.
+- Do not call `.pick()` / `.omit()` on the result (Zod throws): use the `pick` / `omit` options.
+- `DateTime` accepts a `Date` or an ISO 8601 string with `Z` or an offset. `@db.VarChar(n)`
+  becomes a length limit (Postgres, MySQL).
 
 ## Links
 

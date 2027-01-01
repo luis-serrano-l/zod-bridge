@@ -508,16 +508,15 @@ descriptor source, following the adapter steps below. Build it when users ask fo
 
 ## Future: additional DB providers in integration tests
 
-Integration tests are Postgres-only today. To add MySQL, MariaDB, MSSQL, etc.:
+Postgres, MySQL 8.4 and SQLite are covered (2026-12-31). To add MariaDB, SQL Server, CockroachDB,
+follow `tests/integration/mysql.test.ts`:
 
-1. **Separate Prisma schema** — Prisma 7 cannot switch `provider` via env var. Create `prisma/schema.{driver}.prisma` with the target provider. Set `output = "../node_modules/.prisma/client-{driver}"` on its `generator` block to avoid clobbering the default client.
-2. **Install testcontainers module** — e.g. `@testcontainers/mysql` for MySQL.
-3. **Update `prisma.config.ts`** — add the shadow DB URL if needed, or create a second config file per provider.
-4. **Add a globalSetup entry** — spin up the new container, run `prisma db push --schema=prisma/schema.{driver}.prisma`.
-5. **Add test file** — `tests/integration/{driver}.test.ts`, import from the provider-specific generated client path. Each driver's `meta.target` shape may differ — that's what the tests pin down.
-6. **CI matrix** — add a job per driver in `.github/workflows/test.yml`.
-
-Estimated effort: ~1-2 hours per added DB.
+1. **Separate Prisma schema** — Prisma 7 cannot switch `provider` via env var. Create `prisma/schema.{driver}.prisma` with the target provider and `output = "../node_modules/.prisma/client-{driver}"` on its `generator` block; add it to the `generate:clients` script.
+2. **Install the driver adapter and the testcontainers module** as dev dependencies, the adapter at the `@prisma/client` version (and in the lockstep install of `compat.yml`).
+3. **Add the test file** — `tests/integration/{driver}.test.ts`: start the container in `beforeAll`, run `prisma db push --schema ... --url ...`, import the provider's generated client. Start by printing the raw `meta` of P2002 / P2003 / P2025: that is what the tests pin.
+4. **Add a vitest project and a `test:{driver}` script**, and run it in the `integration` job of `test.yml`.
+5. **A shape the fallbacks do not read** — the `prisma-error-shape` skill: unit test with the literal, then a new fallback in `errors.ts`.
+6. **Docs** — a column in the README's "Supported databases" table; for a provider whose `VarChar(n)` counts characters, add it to `CHARACTER_LENGTH_PROVIDERS` in `emit.ts`.
 
 ---
 

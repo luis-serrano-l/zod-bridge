@@ -18,8 +18,8 @@ A Prisma version (for example `7.12.0`). If none is given, ask for it.
    `dist`, `.git`:
    `rsync -a --exclude node_modules --exclude dist --exclude .git ./ "$WORK"/`
 2. In `$WORK` only: `npm ci`, then
-   `npm install --no-save prisma@<v> @prisma/client@<v> @prisma/adapter-pg@<v>`.
-3. `npx prisma generate`.
+   `npm install --no-save prisma@<v> @prisma/client@<v> @prisma/adapter-pg@<v> @prisma/adapter-mariadb@<v> @prisma/adapter-better-sqlite3@<v>`.
+3. `npm run generate:clients` (the Postgres, MySQL and SQLite clients).
 4. `npm run typecheck` and `npm test` (integration needs Docker; if `docker info` fails, run
    `npm run test:unit` and say integration was skipped).
 5. For each failing test, read the assertion output. For any error whose `fields` or

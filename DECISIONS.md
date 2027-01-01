@@ -19,9 +19,33 @@ MIT. Standard for this category of library.
 
 ## Testing strategy
 
-Two layers:
-- **SQLite in-memory** — fast unit tests, runs in CI in seconds. Covers `handlePrismaError`, `findOrThrow`, and error class `instanceof` checks. Setup: `prisma/schema.prisma` pointing at `file::memory:?cache=shared`.
-- **Postgres via testcontainers** — error-shape-sensitive tests only. `meta.target` is `string[]` on Postgres/MySQL but `string` on SQLite; composite-unique behaviour also differs. These run in the CI matrix alongside SQLite, not as a replacement.
+Two layers (rewritten 2026-12-31 to what exists; the original entry described a SQLite in-memory
+unit tier that was never built):
+- **Unit tests with literal `meta` shapes** — no database. A `PrismaClientKnownRequestError` is
+  built with the raw `meta` captured from a real run, one test per shape.
+- **A real database per provider** — Postgres 16 and MySQL 8.4 through testcontainers, SQLite as
+  a file (no Docker, so it runs in the `unit` CI job). Each has its own schema file and generated
+  client, because Prisma 7 cannot switch `provider` through the environment. They pin what each
+  driver adapter actually ships: on Prisma 7.10 Postgres and MySQL ship an index name for P2002,
+  SQLite ships the column names; for P2003 MySQL ships the columns, Postgres a constraint name
+  and SQLite nothing. The shared behaviour (`unique()`, `createSchema`, the race) runs on all three.
+
+## Which Prisma codes get a class (owner decision, 2026-12-31)
+
+Four codes have a class: P2002, P2025, P2003, P2014. A code gets one only when both hold: the
+application has to branch on it to answer the user, and the answer needs something parsed out of
+`meta`. More classes for their own sake are surface to keep stable across Prisma versions.
+Considered and not added:
+
+- **P2034 (transaction conflict / deadlock).** The response is a retry, not a message to the
+  user, and the code alone says everything: no `meta` to parse. `e.code === "P2034"` is stable.
+- **P2000 (value too long).** Prevented instead of typed: the generator turns `@db.VarChar(n)`
+  into a length limit, so the input fails validation with a field path. What still reaches the
+  database is a server bug.
+- **P2011 (null constraint).** A required column left out by server code: a bug to fix, not an
+  input error to report. Zod already rejects a missing required field.
+
+`handlePrismaError` rethrows all three untouched.
 
 ## CI/CD baseline
 
@@ -74,9 +98,10 @@ On Prisma 7.10+ only the index name ships, and it is ambiguous: `Class_join_code
 column `join_code` or two columns `join` and `code`. Without the schema the split cannot be made
 right, so `fields` stays best effort and `PrismaUniqueConstraintError.constraint` exposes the
 name as it arrived (`undefined` on the shapes that carry fields instead). It is passed through
-unchecked and verified on Postgres only: another driver adapter may fill that key differently. Found by the real-app
-trial on snake_case `@map` columns. `createSchema` has the column names from the descriptor and
-matches them joined with `_`, so its `toZodIssues` needs no change.
+unchecked; verified on Postgres and MySQL (2026-12-31), while SQLite ships the columns and no
+name. Found by the real-app trial on snake_case `@map` columns. `createSchema` has the column
+names from the descriptor and matches them joined with `_`; a constraint with a custom name is
+matched by the `constraint` guard of `toZodIssues` (see "Schema bridge").
 
 ## Race condition handling
 

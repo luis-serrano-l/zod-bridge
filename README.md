@@ -14,7 +14,7 @@ DB-aware uniqueness validators for Zod v4, and a Zod schema per Prisma model.
 ![License MIT](https://img.shields.io/badge/license-MIT-blue)
 
 Which field broke the unique constraint? Where Prisma puts the answer depends on the version
-(shapes below are for Postgres, the database the integration suite runs against):
+(shapes below are for Postgres; [MySQL and SQLite](#supported-databases) differ again):
 
 | Prisma | Where the fields of a `P2002` are |
 |---|---|
@@ -34,9 +34,10 @@ await prisma.user.create({ data }).catch(handlePrismaError)
 On 7.10+ the fields are derived from Prisma's default index name (`User_email_key`), which is best
 effort: a constraint with a custom database name gives `fields: []`, and a column containing `_`
 is split (`join_code` → `["join", "code"]`). For those, read `e.constraint`: the constraint's
-database name (`"Class_join_code_key"`) as the driver adapter reports it on 7.10+ (verified on
-Postgres only), `undefined` on the older shapes.
-`createSchema`'s `toZodIssues` already copes with `_` columns.
+database name (`"Class_join_code_key"`) as the driver adapter reports it on 7.10+ (Postgres and
+MySQL), `undefined` on the older shapes and on SQLite, which ships the exact columns instead.
+[`createSchema`](#schema-bridge-createschema) copes with both cases: it knows the `@map`ped
+columns and the custom constraint names from your Prisma schema.
 
 | You write today | With zod-bridge |
 |---|---|
@@ -78,6 +79,7 @@ try {
   - [One error branch for both layers](#one-error-branch-for-both-layers)
 - [Schema bridge: createSchema](#schema-bridge-createschema)
 - [Find what to replace: zod-bridge doctor](#find-what-to-replace-zod-bridge-doctor)
+- [Supported databases](#supported-databases)
 - [Install details](#install-details)
 - [Demo](#demo)
 
@@ -132,6 +134,7 @@ Three rules:
    needs `{ primaryKey: "uuid" }` (or an array) on `prismaUnique` / `prismaUniqueComposite`.
 3. **Always pair `unique()` with `handlePrismaError`.** The check is best-effort: two concurrent
    requests can both pass it, and the write is what decides (see [Race conditions](#race-conditions)).
+   A `createSchema` schema does both in one call: `schema.safeWrite(input, write)`.
 
 Snippet for your project's `CLAUDE.md` / `AGENTS.md`:
 
@@ -158,8 +161,11 @@ Snippet for your project's `CLAUDE.md` / `AGENTS.md`:
   constraint and rethrow when all return `undefined`.
 - With the generator:
   `createSchema(prisma.user, UserModel, { pick: ["email"], fields: { email: z.email() } })`;
-  `pick` or `omit` is required, and `schema.toZodIssues(e)` replaces `toZodIssues`. For an
-  update: `{ mode: "update", pick: ["id", "email"] }` (the primary key must be picked).
+  `pick` or `omit` is required. Then one call, no `try`:
+  `const r = await schema.safeWrite(input, (data) => prisma.user.create({ data }))` gives
+  `{ success: true, data }` or `{ success: false, issues }` (validation, or a lost race); other
+  errors are thrown typed. For an update: `{ mode: "update", pick: ["id", "email"] }` (the
+  primary key must be picked) and `safeWrite({ ...body, id }, ({ id, ...data }) => ...)`.
 - `npx zod-bridge doctor --json` lists hand-rolled Prisma error handling still in the project.
 ```
 
@@ -263,9 +269,9 @@ safety net for the request that loses a race (see [Race conditions](#race-condit
 | `zod-bridge/prisma` | `prismaUnique(model, field, { primaryKey? })` | Check fn for `unique()` |
 | `zod-bridge/prisma` | `prismaUniqueComposite(model, fields, { primaryKey? })` | Check fn for `unique()` on a multi-field constraint |
 | `zod-bridge/prisma` | `handlePrismaError(e)` | Rethrows a known Prisma error as a typed class, anything else untouched |
-| `zod-bridge/prisma` | `toZodIssues(e, message \| { message?, path?, fields? })` | Zod issues for a `ZodError` or a `PrismaUniqueConstraintError` (the issue `unique()` would have produced), `undefined` for anything else |
+| `zod-bridge/prisma` | `toZodIssues(e, message \| { message?, path?, fields?, constraint? })` | Zod issues for a `ZodError` or a `PrismaUniqueConstraintError` (the issue `unique()` would have produced), `undefined` for anything else |
 | `zod-bridge/prisma` | `findOrThrow(() => query)` | Throws `PrismaNotFoundError` instead of returning `null` |
-| `zod-bridge/prisma` | `createSchema(model, descriptor, { pick \| omit, fields?, mode?, unique? })` | Zod schema of a Prisma model with every unique check wired, plus `schema.toZodIssues(e)` |
+| `zod-bridge/prisma` | `createSchema(model, descriptor, { pick \| omit, fields?, mode?, unique? })` | Zod schema of a Prisma model with every unique check wired, plus `schema.safeWrite(input, write)` and `schema.toZodIssues(e)` |
 | `zod-bridge` (Prisma generator) | `provider = "zod-bridge"` | Writes the `<Model>Model` descriptors `createSchema` reads |
 | `zod-bridge` (command) | `npx zod-bridge doctor [dir] [--json]` | Lists hand-rolled Prisma error handling in a project with the replacement for each |
 
@@ -273,7 +279,7 @@ safety net for the request that loses a race (see [Race conditions](#race-condit
 |---|---|---|
 | `P2002` unique | `PrismaUniqueConstraintError` | `fields: string[]`, `constraint: string \| undefined` (database name, Prisma 7.10+) |
 | `P2025` not found | `PrismaNotFoundError` | |
-| `P2003` foreign key | `PrismaForeignKeyError` | `fieldName: string` |
+| `P2003` foreign key | `PrismaForeignKeyError` | `fieldName: string` (`""` when the database does not name it) |
 | `P2014` relation violation | `PrismaRelationViolationError` | `relationName: string` |
 
 Every class extends `PrismaBridgeError` (one `instanceof` catches them all), has a literal `code`
@@ -461,6 +467,11 @@ const issues =
   `fields` are database column names, compared in any order with `PrismaUniqueConstraintError.fields`,
   and they also set the default path. For a `@map`ped field pass the column name in `fields` and
   the Zod key in `path`. An empty list, or an error whose fields could not be read, matches nothing.
+- `constraint` does the same by database name, for a constraint declared with `map: "..."`, whose
+  name says nothing about its columns:
+  `toZodIssues(e, { constraint: "one_room_per_teacher", fields: ["teacher", "room"], path: ["room"] })`.
+  When the error carries a name (Postgres and MySQL on Prisma 7.10+) the name decides; `fields`
+  is used when it carries none (SQLite, older Prisma). `createSchema` fills both in for you.
 - Every `ZodError` is returned, whichever schema threw it. Keep only the request parse and the
   write inside the `try`, so a failed parse of server-side data is not answered as a 400.
 - The returned array is new, the issue objects are not: copy an issue before rewriting it.
@@ -469,7 +480,7 @@ const issues =
 
 `createSchema` builds the Zod schema of a model from your Prisma schema and wires both layers for
 you: a uniqueness check for every `@unique` / `@@unique`, the model's real primary key for update
-exclusion, and one function that turns a lost race into the same issue.
+exclusion, and one call that parses, writes and turns a lost race into the same issue.
 
 Prisma does not expose field types or primary keys at runtime, so the facts come from a generator.
 Add it to `schema.prisma` and run `prisma generate`. This needs the Prisma 7 CLI (`prisma@7`,
@@ -486,7 +497,7 @@ It writes one descriptor per model (`UserModel`, `PostModel`, ...). Pass it next
 
 ```ts
 import { z } from "zod"
-import { createSchema, handlePrismaError } from "zod-bridge/prisma"
+import { createSchema } from "zod-bridge/prisma"
 import { UserModel } from "./prisma/generated/zod-bridge"
 
 const UserSchema = createSchema(prisma.user, UserModel, {
@@ -495,18 +506,25 @@ const UserSchema = createSchema(prisma.user, UserModel, {
   unique: [{ fields: ["email"], message: "Email already taken" }],
 })
 
-try {
-  const data = await UserSchema.parseAsync(req.body)   // parseAsync, never parse
-  await prisma.user.create({ data }).catch(handlePrismaError)
-} catch (e) {
-  const issues = UserSchema.toZodIssues(e)   // pre-check or lost race: the same issue
-  if (issues) return res.status(400).json({ issues })
-  throw e
-}
+const result = await UserSchema.safeWrite(req.body, (data) => prisma.user.create({ data }))
+if (!result.success) return res.status(400).json({ issues: result.issues })
+res.status(201).json(result.data)   // what the callback returned
 ```
 
+`safeWrite(input, write)` is the whole two-layer pattern in one call, with no `try`:
+
+| What happens | Result |
+|---|---|
+| `input` fails validation, a unique pre-check included | `{ success: false, issues }`, `write` is not called |
+| `write` loses a race on a unique constraint of the schema | `{ success: false, issues }`, the same issue the pre-check adds |
+| `write` resolves | `{ success: true, data }` |
+| `write` throws anything else | thrown, Prisma errors as their typed class (`PrismaNotFoundError`, `PrismaForeignKeyError`, ...) |
+
+A `ZodError` thrown inside `write` (a failed parse of server-side data) is thrown too, never
+reported as a validation error of the request.
+
 Partial update: `mode: "update"` makes the primary key required and every other field optional.
-Merge the route id in before parsing; the record then excludes itself from the checks.
+Merge the route id in; the record then excludes itself from the checks.
 
 ```ts
 const UserPatch = createSchema(prisma.user, UserModel, {
@@ -514,9 +532,15 @@ const UserPatch = createSchema(prisma.user, UserModel, {
   pick: ["id", "email", "name"],
 })
 
-const { id, ...data } = await UserPatch.parseAsync({ ...req.body, id: Number(req.params.id) })
-await prisma.user.update({ where: { id }, data }).catch(handlePrismaError)
+const result = await UserPatch.safeWrite(
+  { ...req.body, id: Number(req.params.id) },   // route id last, so it wins over the body
+  ({ id, ...data }) => prisma.user.update({ where: { id }, data }),
+)
 ```
+
+The schema is a normal Zod object, so the manual pattern still works when the parse and the write
+are apart: `parseAsync`, `.catch(handlePrismaError)` on the write, and `UserSchema.toZodIssues(e)`
+in the `catch`, as in [One error branch for both layers](#one-error-branch-for-both-layers).
 
 - **`pick` or `omit` is required**, so no schema accepts every column by accident. `pick` is an
   allow-list: a column added to the model later (`isAdmin`) stays out until you list it. Prefer
@@ -541,10 +565,15 @@ await prisma.user.update({ where: { id }, data }).catch(handlePrismaError)
 - **`schema.toZodIssues(e)`** is [`toZodIssues`](#one-error-branch-for-both-layers) with this
   schema's constraints, messages, paths and `@map`ped column names filled in. A conflict on a
   constraint the schema does not validate (an omitted column) returns `undefined`: rethrow it.
-- A constraint with a custom database name (`@@unique(map: "...")`) is still pre-checked, but on
-  Prisma 7.10+ its lost-race error cannot be matched and is rethrown.
-- With `exactOptionalPropertyTypes`, an optional field you pass on to Prisma (`id?: number |
-  undefined`) does not typecheck; `omit` it or destructure it out.
+- **`@db.VarChar(n)` / `@db.Char(n)` become a length limit** on Postgres, MySQL and CockroachDB,
+  so an over-long string is a `too_big` issue at the field instead of a failed write (`P2000`).
+  The limit counts characters as the database does: 12 emoji fit a `VarChar(12)`, where
+  `z.string().max(12)` would refuse them. An override in `fields` replaces it.
+- **A constraint with a custom database name** (`@@unique([teacher, room], map:
+  "one_room_per_teacher")`) is matched by that name, which the generator reads from your schema.
+  Rerun `prisma generate` after upgrading: descriptors written before 0.5.0 do not carry it.
+- With `exactOptionalPropertyTypes`, an optional field you pass on to Prisma (`email?: string |
+  undefined`) does not typecheck; `omit` it, or spread it in only when it is defined.
 - Rerun `prisma generate` after editing the Prisma schema. Options of the generator block:
   `output` (a `.ts` file) and `importPath` (default `"zod-bridge/prisma"`).
 
@@ -580,6 +609,25 @@ src/routes/users.ts:13:49  meta.target  return { status: 409, body: { fields: er
   With `--json`, stdout is always that object: an unreadable path or a mistyped option is in `errors`.
 - The match is textual: a hit is a place to look at, not a proven bug. Test files are scanned too,
   so a fixture that builds a Prisma error shows up.
+
+## Supported databases
+
+The full suite runs against a real database for each row, on Prisma 7.10 with the driver adapter
+named. What the typed errors carry is what that database's driver reports:
+
+| | Postgres 16 (`@prisma/adapter-pg`) | MySQL 8.4 (`@prisma/adapter-mariadb`) | SQLite (`@prisma/adapter-better-sqlite3`) |
+|---|---|---|---|
+| `PrismaUniqueConstraintError.fields` | derived from the index name | derived from the index name | exact column names |
+| `PrismaUniqueConstraintError.constraint` | the index name | the index name | `undefined` |
+| `PrismaForeignKeyError.fieldName` | derived from the constraint name | exact column names (several joined with `", "`) | `""`: SQLite does not say which key failed |
+| `PrismaNotFoundError`, `findOrThrow` | ✔ | ✔ | ✔ |
+| `unique()`, `createSchema`, `safeWrite`, `toZodIssues` | ✔ | ✔ | ✔ |
+| `@db.VarChar(n)` → length limit in the generated schema | ✔ | ✔ | no native types |
+
+"Derived from the index name" is the best-effort case described [at the top](#zod-bridge): exact
+for Prisma's default names on columns without `_`. Other databases (SQL Server, CockroachDB,
+MariaDB) and other driver adapters are not tested: the fallbacks may read their errors, and an
+error they cannot read gives `fields: []` / `fieldName: ""`, never a crash.
 
 ## Install details
 

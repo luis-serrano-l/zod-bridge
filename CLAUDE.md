@@ -32,10 +32,12 @@ npm run format           # same, applying safe fixes
 npm run typecheck        # tsc --noEmit -p tsconfig.test.json: src + tests, strict
 npm test                 # vitest run — unit + integration (integration needs Docker)
 npm run test:unit        # tests/*.test.ts — no DB, no Docker, fast
-npm run test:integration # tests/integration/ — real Postgres via testcontainers
+npm run test:integration # tests/integration/postgres.test.ts — real Postgres via testcontainers
+npm run test:mysql       # tests/integration/mysql.test.ts — real MySQL 8.4 via testcontainers
+npm run test:sqlite      # tests/integration/sqlite.test.ts — a SQLite file, no Docker
 npm run test:watch
 npx vitest run tests/prisma.test.ts   # single file
-npx prisma generate      # regenerate client after editing prisma/schema.prisma
+npm run generate:clients # regenerate the three clients (Postgres, SQLite, MySQL) after editing a prisma/schema*.prisma
 npm run generate:models  # build, then rewrite tests/generated/zod-bridge.ts through a real `prisma generate`
 npm run build && node dist/cli.js doctor [dir] [--json]   # the doctor command from source
 cd examples/demo && docker compose up --build --abort-on-container-exit && docker compose down -v
@@ -44,8 +46,9 @@ cd examples/demo && docker compose up --build --abort-on-container-exit && docke
 Requirements: Node ≥ 22.12 (`engines`), Docker for integration tests and the demo.
 
 Before committing: `npm run lint && npm run typecheck && npm run test:unit`. Run `npm test` if you touched
-`src/adapters/prisma/errors.ts`, `prisma/schema.prisma`, or anything under `tests/integration/`.
-Run `npm run generate:models` and commit the result if you touched `prisma/schema.prisma` or
+`src/adapters/prisma/errors.ts`, a `prisma/schema*.prisma`, or anything under `tests/integration/`.
+The three schema files hold the same models (MySQL and SQLite leave out `Event`; SQLite has no
+`@db.` types): change them together. Run `npm run generate:models` and commit the result if you touched `prisma/schema.prisma` or
 `src/adapters/prisma/generator/` (CI fails on a stale `tests/generated/`).
 
 ## Layout
@@ -72,8 +75,13 @@ tests/
   types.test.ts                       # compile-time checks via @ts-expect-error (enforced by typecheck)
   generated/zod-bridge.ts             # generator output for prisma/schema.prisma, committed (generate:models)
   integration/postgres.test.ts        # real Postgres
-  integration/setup.ts                # vitest globalSetup: starts container, runs db push
-prisma/schema.prisma, prisma.config.ts  # test schema: User (unique email), Post (FK), Like (composite unique), Event (DateTime)
+  integration/setup.ts                # vitest globalSetup of the Postgres project: starts container, runs db push
+  integration/mysql.test.ts           # real MySQL 8.4: starts its own container in beforeAll
+  integration/sqlite.test.ts          # a SQLite file in a temp directory (better-sqlite3), no Docker
+prisma/schema.prisma, prisma.config.ts  # test schema: User (unique email), Post (FK), Like (composite unique), Event (DateTime),
+                                      #   Classroom (@@map, @map snake_case column, @db.VarChar(12), @@unique with map: "...")
+prisma/schema.mysql.prisma, schema.sqlite.prisma  # the same models per provider, clients in node_modules/.prisma/client-{mysql,sqlite}
+vitest.config.ts                      # projects: unit, integration (Postgres), mysql, sqlite
 scripts/generate-test-models.mjs      # runs the built generator on prisma/schema.prisma + a temp generator block
 examples/demo/                # dockerized consumer app; installs the lib from a packed tarball
 .github/workflows/            # test.yml, compat.yml, publish.yml
@@ -106,11 +114,11 @@ isPrismaKnownRequestError(err): err is PrismaKnownRequestError   // Error + name
 abstract class PrismaBridgeError   { code: string }   // base of the four classes below
 class PrismaUniqueConstraintError   { code: "P2002"; fields: string[]; constraint: string | undefined }   // constraint: DB index name, only on the 7.10+ shape
 class PrismaNotFoundError           { code: "P2025" }
-class PrismaForeignKeyError         { code: "P2003"; fieldName: string }
+class PrismaForeignKeyError         { code: "P2003"; fieldName: string }   // "" on SQLite (the driver names no column); several columns joined with ", " on MySQL
 class PrismaRelationViolationError  { code: "P2014"; relationName: string }
 handlePrismaError(err): never       // rethrows typed, or rethrows the original untouched
 findOrThrow(() => Promise<T | null>): Promise<T>
-toZodIssues(err: unknown, options?: string | { message?, path?, fields? }): z.core.$ZodIssue[] | undefined
+toZodIssues(err: unknown, options?: string | { message?, path?, fields?, constraint? }): z.core.$ZodIssue[] | undefined
 // ZodError → a copy of its issues; PrismaUniqueConstraintError or raw P2002 → [{ code: "custom", message, path }],
 // equal (toEqual) to the issue unique() adds when given the same message/path; anything else
 // (other Prisma codes, the other typed errors) → undefined. Default message is unique()'s
@@ -119,6 +127,9 @@ toZodIssues(err: unknown, options?: string | { message?, path?, fields? }): z.co
 // an unmapped column; nested / bare-scalar / @map callers pass `path`. `fields` (DB column names,
 // any order, also matched when equal once joined with `_`) restricts conversion to that constraint
 // and sets the default path; no match, unreadable fields or an empty list → undefined.
+// `constraint` (the database name, for `map: "..."` constraints) is the same guard by name: when
+// the error ships a name and the guard has one, the name alone decides; `fields` is the guard
+// only when one side has no name (SQLite, Prisma ≤ 7.9).
 // handlePrismaError and toZodIssues share one code→class mapping (toTyped in helpers.ts).
 prismaUnique(model, field, { primaryKey? })            // check fn for unique(); scalar or object value
 prismaUniqueComposite(model, fields, { primaryKey? })   // check fn for unique() on a composite constraint
@@ -136,12 +147,18 @@ prismaUniqueComposite(model, fields, { primaryKey? })   // check fn for unique()
 // conflict) or a plain object (Prisma would read it as a filter: an oracle if the schema allows it).
 
 // zod-bridge/prisma — schema bridge
-defineModel({ name, shape, primaryKey, unique, columns? })   // called by the generated file only
+defineModel({ name, shape, primaryKey, unique, columns?, constraints? })   // called by the generated file only
+// constraints: { <custom database name>: [fields] }, one entry per unique index declared with map: "..."
 createSchema(model, descriptor, { pick | omit (one required), fields?, mode?: "create" | "update", unique?: { fields, message?, path? }[] })
 // → z.object(...) of the selected fields with one object-level unique() per @unique/@@unique whose
 // fields the schema holds (primaryKey from the descriptor, never the "id" convention), plus
 // schema.toZodIssues(err): toZodIssues with a `fields` guard per constraint (@map column names),
-// undefined for a constraint the schema does not validate. mode "update": primary key required
+// undefined for a constraint the schema does not validate (a constraint with a custom database
+// name gets one conversion per name, tried first), and
+// schema.safeWrite(input, write): Promise<{ success: true, data: T } | { success: false, issues }>:
+// safeParseAsync → write(parsed) → a unique conflict the schema validates becomes its issue;
+// everything else is rethrown through handlePrismaError; a ZodError thrown by `write` is rethrown
+// as is (server data, not the request). mode "update": primary key required
 // (unwrapped from .optional()), everything else optional. Throws at build time on a delegate /
 // descriptor mismatch ($name), on a `unique` rule that matches no constraint of the schema, and
 // when neither pick nor omit is given (also a type error; `omit: []` means every column).
@@ -150,7 +167,13 @@ createSchema(model, descriptor, { pick | omit (one required), fields?, mode?: "c
 // options: output (a .ts file, default ./generated/zod-bridge.ts next to the schema), importPath
 // (default "zod-bridge/prisma"). Emits `export const <Model>Model = defineModel({...})` per model:
 // create-input shape (defaults → .optional(), nullable → .nullish(), lists → z.array().optional(),
-// relations and Unsupported skipped), primaryKey ([] if none), unique groups, columns for @map.
+// relations and Unsupported skipped), primaryKey ([] if none), unique groups, columns for @map,
+// constraints for unique indexes with a custom name (DMMF datamodel.indexes[].dbName).
+// String + @db.VarChar(n) / @db.Char(n) → a file-level `maxChars(n)` (emitted only when used, and
+// only when the datasource provider is postgresql / mysql / cockroachdb, read from the generate
+// request's datasources[0].activeProvider): a superRefine that counts code points, as those
+// databases do, and adds Zod's `too_big`. Do not replace it with z.string().max(n): that counts
+// UTF-16 units and refuses strings the column stores.
 // DateTime → a file-level `dateTime` const (emitted only when used): Date or ISO 8601 string with
 // Z / offset in, Date out. That is exactly what Prisma accepts; do not loosen it to z.coerce.date().
 
@@ -168,6 +191,10 @@ createSchema(model, descriptor, { pick | omit (one required), fields?, mode?: "c
 // The binary itself: no argument → generator; `doctor` → doctor; `help` / `--help` → usage;
 // any other command → usage on stderr, exit 1 (a typo must not start the generator).
 ```
+
+No typed class for other Prisma codes (P2034, P2000, P2011): owner decision with the criterion in
+DECISIONS.md ("Which Prisma codes get a class"). `safeWrite` exists only on the `createSchema`
+result; a standalone one for hand-written `unique()` schemas was deferred (DECISIONS.md).
 
 `handlePrismaError` takes **no options object**. A per-constraint message map was considered and
 dropped (see DECISIONS.md); Phase 4's `createSchema` is where that translation belongs.
@@ -215,13 +242,17 @@ dropped (see DECISIONS.md); Phase 4's `createSchema` is where that translation b
   (`REPLACEMENTS` in `src/doctor/scan.ts`) name public exports: update them when the API changes.
 - **Composite fields are arrays** (`["userId", "postId"]`), never comma-joined strings.
 - **Error field extraction is version-dependent** (`errors.ts`). Order of fallbacks, keep it:
-  1. `meta.driverAdapterError.cause.constraint.fields` — Prisma 7 + driver adapter, ≤ 7.9
-  2. `meta.driverAdapterError.cause.constraint.index` + `cause.table` — Prisma 7.10+, only the
-     index name ships (`User_email_key`, `Post_authorId_fkey`); fields are derived by splitting on `_`
+  1. `meta.driverAdapterError.cause.constraint.fields` — Prisma 7 + driver adapter, ≤ 7.9; on
+     7.10 still what SQLite ships for P2002 and MySQL for P2003
+  2. `meta.driverAdapterError.cause.constraint.index` + `cause.table` — Prisma 7.10+ on Postgres
+     and MySQL (P2002; Postgres also P2003), only the index name ships (`User_email_key`, `Post_authorId_fkey`); fields are derived by splitting on `_`
      (best effort: a field containing `_` will split wrongly; the index name itself is exposed
      as `PrismaUniqueConstraintError.constraint`, the exact value for those cases)
   3. `meta.target` (`string | string[]`) / `meta.field_name` — Prisma ≤ 6 and Prisma 7 without adapter
   Postgres quotes camelCase identifiers; always pass through `unquote`.
+  Every read of `meta` is guarded (`isStringArray`, `typeof`): an unexpected shape gives
+  `fields: []` / `fieldName: ""`, never a `TypeError` thrown from the error handler.
+  SQLite's P2003 ships `constraint: { foreignKey: {} }`: no column, so `fieldName` is `""` there.
   When adding a new shape, add a unit test in `tests/prisma.test.ts` with the raw `meta` literal.
 - **Zod v4 only.** No v3 compatibility code. `instanceof`, the issue API, and internals differ.
 - **`zod` and `@prisma/client` are peerDependencies** (Prisma optional). Never move them to
@@ -247,6 +278,10 @@ Do not bump these without checking the reason still holds.
 - **Integration** (`tests/integration/postgres.test.ts`): `postgres:16-alpine` via testcontainers.
   `setup.ts` sets `DATABASE_URL` and runs `prisma db push`. Pins real `meta` shapes, the race
   window (`unique()` + `handlePrismaError`), composite unique, FK, and not-found. 60s timeout.
+- **MySQL** (`tests/integration/mysql.test.ts`, `mysql:8.4`) and **SQLite**
+  (`tests/integration/sqlite.test.ts`, `better-sqlite3`): the same behaviour on the other two
+  providers, each with its own schema file and generated client, and each pinning its raw `meta`.
+  `npm test` runs all four projects; SQLite needs no Docker and runs in the CI `unit` job.
 - **Demo** (`examples/demo`): builds and `npm pack`s the library, installs the tarball in a plain
   consumer app on the `prisma-client` generator (client in `prisma/generated/client`, no
   `node_modules/.prisma/client`), runs `prisma generate` with the `zod-bridge` generator, runs every feature against Postgres and
@@ -256,19 +291,22 @@ Do not bump these without checking the reason still holds.
 Prisma 7 specifics used here:
 - No `url` in `schema.prisma`; connection comes from `prisma.config.ts` reading `DATABASE_URL`.
 - `new PrismaClient({ adapter: new PrismaPg(connectionString) })` — driver adapter is required.
-- Prisma 7 cannot switch `provider` via env; another DB means a second schema file (ROADMAP.md).
+- Prisma 7 cannot switch `provider` via env; another DB means another schema file (ROADMAP.md),
+  as `prisma/schema.mysql.prisma` and `prisma/schema.sqlite.prisma` are.
+- MySQL goes through `@prisma/adapter-mariadb` (needs `allowPublicKeyRetrieval: true` against
+  MySQL 8.4), SQLite through `@prisma/adapter-better-sqlite3`.
 
 ## CI and release
 
-- `test.yml` — on push to `main` and every PR. `unit` job: lint + typecheck + unit tests + `npm run build` +
+- `test.yml` — on push to `main` and every PR. `unit` job: lint + typecheck + unit tests + the SQLite suite + `npm run build` +
   generated-descriptor
   freshness check (`scripts/generate-test-models.mjs` + `git diff --exit-code tests/generated`) +
   `npm pack --dry-run` on Node 22 and 24.
-  `integration` job: Node 22, Docker available on the runner.
+  `integration` job: Node 22, Docker available on the runner; the Postgres suite, then the MySQL suite.
   `demo` job: `docker compose up --build --abort-on-container-exit --exit-code-from demo` in
   `examples/demo`: the packed tarball in a consumer app on the `prisma-client` generator.
 - `compat.yml` — weekly (Monday 06:00 UTC) and manual: installs `@prisma/client@latest` with
-  `prisma` and `@prisma/adapter-pg` pinned to that same version (the `prisma` package's own `latest`
+  `prisma` and the three driver adapters (`adapter-pg`, `adapter-mariadb`, `adapter-better-sqlite3`) pinned to that same version (the `prisma` package's own `latest`
   tag once pointed at an 8.0 RC, a CLI/client mismatch), plus `zod@latest`, over the lockfile and runs typecheck + full tests,
   then builds and runs the generator through that `prisma generate` (the hand-written protocol).
   A red run usually means a new error `meta` shape (see the `prisma-error-shape` skill).
@@ -279,7 +317,8 @@ Prisma 7 specifics used here:
   Uses npm trusted publishing (OIDC): no token or secret. Needs `id-token: write` (present),
   npm ≥ 11.5.1 (the job installs npm 11), and the Trusted Publisher entry on npmjs.com pointing at
   `luis-serrano-l/zod-bridge` + `publish.yml` (renaming the workflow file breaks publishing).
-- **Every job runs `npx prisma generate` right after `npm ci`.** Prisma 7 dropped the postinstall
+- **Every job runs `npm run generate:clients` right after `npm ci`** (`prisma generate` for each
+  of the three schema files). Prisma 7 dropped the postinstall
   auto-generate, so a fresh runner has no `node_modules/.prisma/client`: without it typecheck fails
   with `Module '"@prisma/client"' has no exported member 'Prisma'` (a missing client, not a real
   type error) and the integration suite fails to import. It passes locally only because your
