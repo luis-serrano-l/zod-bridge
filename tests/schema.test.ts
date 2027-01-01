@@ -5,6 +5,9 @@ import {
   createSchema,
   defineModel,
   handlePrismaError,
+  PrismaForeignKeyError,
+  PrismaNotFoundError,
+  PrismaUniqueConstraintError,
   prismaUnique,
 } from "../src/adapters/prisma/index.js"
 import { unique } from "../src/core/index.js"
@@ -344,5 +347,121 @@ describe("createSchema().toZodIssues — the race window reports what the pre-ch
       { code: "custom", message: "Value already taken", path: [] },
     ])
     expect(Like.toZodIssues(p2002(["userId", "postId"]))).toEqual(refine.error?.issues)
+  })
+})
+
+describe("createSchema().safeWrite — parse, write and the race window in one call", () => {
+  const taken = { uuid: "u1", email: "a@b.com", handle: "ada", tenantId: 1, slug: "home" }
+  const fresh = { uuid: "u2", email: "new@b.com", handle: "grace", tenantId: 1, slug: "about" }
+  const options = {
+    omit: [],
+    unique: [{ fields: ["email"], message: "Email taken" }],
+  } as const
+
+  it("invalid input: the issues of safeParseAsync, and the write is not called", async () => {
+    const Account = createSchema(delegate("Account", [taken]), AccountModel, options)
+    const write = vi.fn(async () => "never")
+    // a type error, then a unique pre-check that fails
+    for (const input of [
+      { ...fresh, tenantId: "1" },
+      { ...fresh, email: taken.email },
+    ]) {
+      const refine = await Account.safeParseAsync(input)
+      expect(refine.error?.issues).toHaveLength(1)
+      expect(await Account.safeWrite(input, write)).toEqual({
+        success: false,
+        issues: refine.error?.issues,
+      })
+    }
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it("valid input: the write gets the parsed value, the result carries what it returned", async () => {
+    const Account = createSchema(delegate("Account"), AccountModel, options)
+    const write = vi.fn(async (data: { uuid: string }) => ({ ...data, createdAt: 1 }))
+
+    const result = await Account.safeWrite({ ...fresh, admin: true }, write)
+    // parsed: the unknown key is stripped before the write sees it
+    expect(write).toHaveBeenCalledWith(fresh)
+    expect(result).toEqual({ success: true, data: { ...fresh, createdAt: 1 } })
+  })
+
+  it("lost race: the unique conflict of the write is the issue of the pre-check", async () => {
+    // the pre-check of this request saw no row (empty delegate); another request then inserted one
+    const Account = createSchema(delegate("Account"), AccountModel, options)
+    const refine = await createSchema(
+      delegate("Account", [taken]),
+      AccountModel,
+      options,
+    ).safeParseAsync({ ...fresh, email: taken.email })
+
+    const result = await Account.safeWrite({ ...fresh, email: taken.email }, async () => {
+      throw p2002(["email_address"])
+    })
+    expect(result).toEqual({ success: false, issues: refine.error?.issues })
+    expect(result).toEqual({
+      success: false,
+      issues: [{ code: "custom", message: "Email taken", path: ["email"] }],
+    })
+  })
+
+  it("rethrows other Prisma errors as their typed class", async () => {
+    const Account = createSchema(delegate("Account"), AccountModel, { omit: ["handle"] })
+    const input = { ...fresh, handle: undefined }
+    const known = (code: string, meta?: Record<string, unknown>) =>
+      new Prisma.PrismaClientKnownRequestError("mock", {
+        code,
+        clientVersion: "0",
+        ...(meta ? { meta } : {}),
+      })
+    const failing = (error: unknown) =>
+      Account.safeWrite(input, async () => {
+        throw error
+      })
+
+    await expect(failing(known("P2025"))).rejects.toBeInstanceOf(PrismaNotFoundError)
+    await expect(failing(known("P2003", { field_name: "tenantId" }))).rejects.toBeInstanceOf(
+      PrismaForeignKeyError,
+    )
+    // a unique constraint this schema does not validate: typed, never a validation result
+    await expect(failing(p2002(["handle"]))).rejects.toBeInstanceOf(PrismaUniqueConstraintError)
+    // not a Prisma error: untouched
+    const boom = new Error("boom")
+    await expect(failing(boom)).rejects.toBe(boom)
+    const untyped = known("P2000")
+    await expect(failing(untyped)).rejects.toBe(untyped)
+  })
+
+  it("a ZodError thrown inside the write is rethrown: it is not about the request", async () => {
+    const Account = createSchema(delegate("Account"), AccountModel, options)
+    const serverData = await z
+      .object({ total: z.number() })
+      .parseAsync({ total: "x" })
+      .catch((e: unknown) => e)
+    expect(serverData).toBeInstanceOf(z.ZodError)
+    // the manual pattern would send these issues to the client
+    expect(Account.toZodIssues(serverData)).toBeDefined()
+
+    await expect(
+      Account.safeWrite(fresh, async () => {
+        throw serverData
+      }),
+    ).rejects.toBe(serverData)
+  })
+
+  it('mode "update": the caller merges the route id in, the record excludes itself', async () => {
+    const Patch = createSchema(delegate("Account", [taken]), AccountModel, {
+      ...options,
+      mode: "update",
+    })
+    const write = vi.fn(async ({ uuid, ...data }: { uuid: string }) => ({ uuid, data }))
+
+    const own = await Patch.safeWrite({ email: taken.email, uuid: "u1" }, write)
+    expect(own).toEqual({ success: true, data: { uuid: "u1", data: { email: taken.email } } })
+    const other = await Patch.safeWrite({ email: taken.email, uuid: "u2" }, write)
+    expect(other).toMatchObject({ success: false, issues: [{ message: "Email taken" }] })
+    const noId = await Patch.safeWrite({ email: "x@b.com" }, write)
+    expect(noId).toMatchObject({ success: false, issues: [{ path: ["uuid"] }] })
+    expect(write).toHaveBeenCalledTimes(1)
   })
 })

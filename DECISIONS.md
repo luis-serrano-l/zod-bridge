@@ -205,9 +205,48 @@ available at runtime, so a Prisma generator writes them at `prisma generate` tim
   A conflict on a constraint the schema does not validate returns `undefined`. The alternative, a
   `{ schema, toZodIssues }` pair, makes every call site destructure; the cost of the method is
   that a derived schema (`.optional()`, `.describe()`) no longer has it, which is documented.
+- **A constraint with a custom database name is matched by that name.** `@@unique([teacher, room],
+  map: "one_room_per_teacher")` on Prisma 7.10+ (Postgres, MySQL) ships only that name, from which
+  no fields can be derived, so a lost race used to be rethrown (a 500). The DMMF a generator
+  receives lists it (`datamodel.indexes[].dbName`, present only for custom names), the generator
+  emits `constraints: { one_room_per_teacher: ["teacher", "room"] }`, and `toZodIssues` takes a
+  `constraint` guard next to `fields`. When the error ships a name and the guard has one, the name
+  alone decides: the error's fields are a guess and a custom name can read like another
+  constraint's default name. Default names are not emitted: the DMMF does not carry them and
+  rebuilding Prisma's naming (per provider, with truncation) would be a second guess.
+- **`@db.VarChar(n)` / `@db.Char(n)` become a length limit, counted in characters.** Without it an
+  over-long string passes validation and fails at the write as P2000, an error with no typed class
+  (see "Which Prisma codes get a class"). Measured on Postgres 16 and MySQL 8.4: a `VarChar(12)`
+  stores 12 emoji (24 UTF-16 units) and refuses 13 letters. `z.string().max(12)` counts UTF-16
+  units and would refuse the 12 emoji, so the generated file defines `maxChars(n)`, a `superRefine`
+  that counts code points and adds Zod's own `too_big` issue. Emitted only for `postgresql`,
+  `mysql` and `cockroachdb`: SQL Server's `VarChar(n)` counts bytes, SQLite has no native types.
 - **Limits.** `Unsupported(...)` columns and relations are skipped, and a key or constraint that
-  includes one is dropped. `@@unique(map: "custom")` on Prisma 7.10+ cannot be matched from the
-  index name, so its lost-race error is rethrown rather than mislabelled.
+  includes one is dropped.
+
+## One call for a write: `schema.safeWrite` (owner decision, 2026-12-31)
+
+`await UserSchema.safeWrite(input, (data) => prisma.user.create({ data }))` resolves to
+`{ success: true, data }` (what the callback returned) or `{ success: false, issues }`.
+
+- **Why.** The manual pattern is a `try` with three rules: `parseAsync`, `.catch(handlePrismaError)`
+  on the write, and nothing else inside the `try`, because `toZodIssues` returns the issues of any
+  `ZodError`. Each is easy to get wrong and none is checked by the compiler. The helper makes the
+  correct sequence the only one.
+- **It is stricter than the manual pattern.** It parses the input itself, so a `ZodError` thrown
+  by the callback (a failed parse of server data) is rethrown, never sent to the client as a
+  validation error. A unique conflict on a constraint the schema validates becomes the issue the
+  pre-check would have added; everything else is rethrown through `handlePrismaError`, so not
+  found and foreign key still arrive as their typed classes.
+- **The result mirrors `safeParseAsync`** (`success`, then `data` or issues), so a route has one
+  branch. Rejected: a throwing `write()` that raises a `ZodError` for the lost race (the caller is
+  back to a `try` and to telling request errors from server errors).
+- **Only on the `createSchema` result.** That schema already holds the constraints, messages and
+  paths, so the helper takes no options. Rejected for now: a standalone `safeWrite(schema, input,
+  write, options)` for hand-written `unique()` schemas, which would repeat the `toZodIssues`
+  options at every call; to be added when users ask.
+- **The route id is still merged in by the caller** (`safeWrite({ ...req.body, id }, ...)`): the
+  helper cannot know which request value is the primary key.
 
 ## `zod-bridge doctor`
 

@@ -1,8 +1,9 @@
 import { ZodOptional, type ZodType, z } from "zod"
-import type { $ZodIssue } from "zod/v4/core"
+import { $ZodError, type $ZodIssue } from "zod/v4/core"
 import { type UniqueFn, type UniqueOptions, unique } from "../../core/index.js"
 import {
   type FindFirstModel,
+  handlePrismaError,
   prismaUnique,
   prismaUniqueComposite,
   type ToZodIssuesOptions,
@@ -128,8 +129,50 @@ type FinalShape<TShape, TKey, TFields, TPick, TOmit, TMode> = {
 
 type AsShape<T> = T extends Shape ? T : never
 
-/** What `createSchema` adds to the Zod object it returns. */
-export type SchemaBridge = {
+/** What `schema.safeWrite` resolves to: shaped like the result of `safeParseAsync`. */
+export type SafeWriteResult<T> =
+  | {
+      readonly success: true
+      /** What the write callback returned. */
+      readonly data: T
+    }
+  | {
+      readonly success: false
+      /** Validation issues of the input, or the issue of a unique conflict the write hit. */
+      readonly issues: $ZodIssue[]
+    }
+
+/** What `createSchema` adds to the Zod object it returns. `TOutput` is the parsed value. */
+export type SchemaBridge<TOutput = unknown> = {
+  /**
+   * Parses `input`, runs `write` with the parsed value and reports both ways
+   * a request can be invalid in one result, so a route needs no `try`:
+   *
+   * - `input` fails validation (the unique pre-checks included) → `{ success: false, issues }`,
+   *   `write` is not called
+   * - `write` hits a unique constraint this schema validates (a concurrent
+   *   request won the race) → `{ success: false, issues }`, the same issue the
+   *   pre-check would have added
+   * - `write` resolves → `{ success: true, data }`, what it returned
+   *
+   * Anything else `write` throws is rethrown, Prisma errors as their typed
+   * class (`PrismaNotFoundError`, `PrismaForeignKeyError`, ...): no
+   * `.catch(handlePrismaError)` needed. That includes a `ZodError` thrown
+   * inside `write`: it is about server data, not about the request.
+   *
+   * @example
+   * const result = await UserSchema.safeWrite(req.body, (data) => prisma.user.create({ data }))
+   * if (!result.success) return res.status(400).json({ issues: result.issues })
+   * res.status(201).json(result.data)
+   *
+   * @example
+   * // update: merge the route id in, so the record excludes itself from the unique checks
+   * const result = await UserPatch.safeWrite(
+   *   { ...req.body, id: Number(req.params.id) },
+   *   ({ id, ...data }) => prisma.user.update({ where: { id }, data }),
+   * )
+   */
+  safeWrite<T>(input: unknown, write: (data: TOutput) => Promise<T>): Promise<SafeWriteResult<T>>
   /**
    * `toZodIssues` with this schema's constraints, messages and paths filled
    * in: a `ZodError` → its issues; a unique conflict on one of the schema's
@@ -197,7 +240,10 @@ export function createSchema<
   model: FindFirstModel,
   descriptor: ModelDescriptor<TShape, TKey>,
   options: CreateSchemaOptions<TFields, TPick, TOmit, TMode>,
-): z.ZodObject<AsShape<FinalShape<TShape, TKey, TFields, TPick, TOmit, TMode>>> & SchemaBridge {
+): z.ZodObject<AsShape<FinalShape<TShape, TKey, TFields, TPick, TOmit, TMode>>> &
+  SchemaBridge<
+    z.output<z.ZodObject<AsShape<FinalShape<TShape, TKey, TFields, TPick, TOmit, TMode>>>>
+  > {
   const delegateName = (model as { readonly $name?: unknown }).$name
   if (typeof delegateName === "string" && delegateName !== descriptor.name) {
     throw new Error(
@@ -281,7 +327,21 @@ export function createSchema<
     if (dbNames.length === 0) conversions.push(conversion)
   }
 
+  const validated = schema
   const bridge: SchemaBridge = {
+    async safeWrite(input, write) {
+      const parsed = await validated.safeParseAsync(input)
+      if (!parsed.success) return { success: false, issues: [...parsed.error.issues] }
+      try {
+        return { success: true, data: await write(parsed.data) }
+      } catch (err) {
+        // The input is already parsed: a ZodError from here is the callback's
+        // own (server data), not a validation error of the request.
+        const issues = err instanceof $ZodError ? undefined : bridge.toZodIssues(err)
+        if (issues !== undefined) return { success: false, issues }
+        return handlePrismaError(err)
+      }
+    },
     toZodIssues(err) {
       for (const conversion of conversions) {
         const issues = toZodIssues(err, conversion)

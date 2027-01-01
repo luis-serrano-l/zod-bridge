@@ -70,4 +70,41 @@ describe("types", () => {
 
     expect(typeof Create.toZodIssues).toBe("function")
   })
+
+  it("safeWrite types the callback value from the schema and the result from the callback", async () => {
+    type Equal<A, B> =
+      (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
+    const yes = <T extends true>(): T => true as T
+
+    const Patch = createSchema(user, UserModel, { mode: "update", omit: [] })
+    const result = await Patch.safeWrite({ id: 1 }, async (data) => {
+      yes<Equal<typeof data, { id: number; email?: string | undefined }>>()
+      return { saved: data.id }
+    })
+    if (result.success) {
+      yes<Equal<typeof result.data, { saved: number }>>()
+      // @ts-expect-error no issues on success
+      result.issues
+    } else {
+      yes<Equal<typeof result.issues, z.core.$ZodIssue[]>>()
+      // @ts-expect-error no data on failure
+      result.data
+    }
+
+    const Event = createSchema(user, EventModel, { pick: ["startsAt"] })
+    // the callback gets the output (a Date), not the input
+    await Event.safeWrite({ startsAt: "2027-01-01T00:00:00Z" }, async (data) => {
+      yes<Equal<typeof data, { startsAt: Date }>>()
+    })
+
+    // compile-time only
+    const _misuse = () => {
+      // @ts-expect-error the write must return a promise
+      Patch.safeWrite({}, (data) => data.id)
+      // @ts-expect-error unknown field of the parsed value
+      Patch.safeWrite({}, async (data) => data.emial)
+    }
+
+    expect(result).toEqual({ success: true, data: { saved: 1 } })
+  })
 })

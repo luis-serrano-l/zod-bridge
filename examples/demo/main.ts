@@ -14,7 +14,7 @@ import {
 } from "zod-bridge/prisma"
 // written by `prisma generate` (generator zodBridge in prisma/schema.prisma)
 import { PrismaClient } from "./prisma/generated/client/client.js"
-import { UserModel } from "./prisma/generated/zod-bridge.js"
+import { PostModel, UserModel } from "./prisma/generated/zod-bridge.js"
 
 // --- tiny ANSI helpers (no deps) ---------------------------------------------
 const bold = (s: string): string => `\x1b[1m${s}\x1b[0m`
@@ -180,7 +180,7 @@ async function main(): Promise<void> {
   for (const r of results) console.log(`   ${r}`)
 
   // 8 ---------------------------------------------------------------------------
-  section("createSchema(): both layers from the Prisma schema, one error branch")
+  section("createSchema() + safeWrite(): both layers from the Prisma schema, no try / catch")
   const SignupSchema = createSchema(prisma.user, UserModel, {
     fields: { email: z.email() },
     omit: ["id"],
@@ -189,16 +189,13 @@ async function main(): Promise<void> {
   code(
     `createSchema(prisma.user, UserModel, { fields: { email: z.email() }, omit: ["id"], unique: [...] })`,
   )
+  code(`await SignupSchema.safeWrite(input, (data) => prisma.user.create({ data }))`)
   const signup = async (label: string, input: unknown): Promise<string> => {
-    try {
-      const data = await SignupSchema.parseAsync(input)
-      await prisma.user.create({ data }).catch(handlePrismaError)
-      return `${green("✔")} ${label}: inserted`
-    } catch (e) {
-      const issues = SignupSchema.toZodIssues(e) // pre-check or lost race: same issues
-      if (!issues) throw e
-      return `${red("✖")} ${label}: ${yellow(JSON.stringify(issues))}`
-    }
+    // parse, write, and the lost race converted to the pre-check's issue
+    const result = await SignupSchema.safeWrite(input, (data) => prisma.user.create({ data }))
+    return result.success
+      ? `${green("✔")} ${label}: inserted #${result.data.id}`
+      : `${red("✖")} ${label}: ${yellow(JSON.stringify(result.issues))}`
   }
   code(`// two concurrent signups, then a third: the loser of the race and the pre-check agree`)
   const signups = await Promise.all([
@@ -214,6 +211,14 @@ async function main(): Promise<void> {
     "the lost race and the pre-check to give the same issues",
   )
   for (const r of signups) console.log(`   ${r}`)
+
+  code(`// anything that is not about the input is thrown, typed: no .catch(handlePrismaError)`)
+  const PostSchema = createSchema(prisma.post, PostModel, { omit: ["id"] })
+  const orphanPost = await PostSchema.safeWrite({ authorId: 9999 }, (data) =>
+    prisma.post.create({ data }),
+  ).catch((e: unknown) => e)
+  expect(orphanPost instanceof PrismaForeignKeyError, "safeWrite to throw a PrismaForeignKeyError")
+  caught(`PrismaForeignKeyError  fieldName=${JSON.stringify(orphanPost.fieldName)}`)
 
   const PatchSchema = createSchema(prisma.user, UserModel, { mode: "update", omit: [] })
   code(

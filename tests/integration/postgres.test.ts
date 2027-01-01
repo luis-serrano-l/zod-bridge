@@ -14,7 +14,13 @@ import {
   toZodIssues,
 } from "../../src/adapters/prisma/index.js"
 import { unique, uniqueComposite } from "../../src/core/index.js"
-import { ClassroomModel, EventModel, LikeModel, UserModel } from "../generated/zod-bridge.js"
+import {
+  ClassroomModel,
+  EventModel,
+  LikeModel,
+  PostModel,
+  UserModel,
+} from "../generated/zod-bridge.js"
 
 let prisma: PrismaClient
 
@@ -324,6 +330,52 @@ describe("createSchema — generated descriptors against real Postgres", () => {
     const preCheck = await signup({ email: "race@b.com" })
     expect(preCheck).toEqual([{ code: "custom", message: "Email taken", path: ["email"] }])
     expect(lostRace).toEqual(preCheck)
+  })
+
+  it("safeWrite: a real race gives one success and one issue, equal to the pre-check's", async () => {
+    const UserSchema = createSchema(prisma.user, UserModel, {
+      fields: { email: z.email() },
+      omit: ["id"],
+      unique: [{ fields: ["email"], message: "Email taken" }],
+    })
+    const signup = (input: unknown) =>
+      UserSchema.safeWrite(input, (data) => prisma.user.create({ data }))
+
+    // both pass the pre-check, Postgres lets one through
+    const results = await Promise.all([
+      signup({ email: "race@b.com" }),
+      signup({ email: "race@b.com" }),
+    ])
+    const won = results.filter((result) => result.success)
+    const lost = results.filter((result) => !result.success)
+    expect(won).toMatchObject([{ success: true, data: { email: "race@b.com" } }])
+    expect(lost).toHaveLength(1)
+
+    const preCheck = await signup({ email: "race@b.com" })
+    expect(preCheck).toEqual({
+      success: false,
+      issues: [{ code: "custom", message: "Email taken", path: ["email"] }],
+    })
+    expect(lost[0]).toEqual(preCheck)
+    expect(await signup({ email: "nope" })).toMatchObject({
+      success: false,
+      issues: [{ path: ["email"] }],
+    })
+  })
+
+  it("safeWrite: errors that are not about the input are thrown, typed", async () => {
+    const PostSchema = createSchema(prisma.post, PostModel, { omit: ["id"] })
+    await expect(
+      PostSchema.safeWrite({ authorId: 999_999 }, (data) => prisma.post.create({ data })),
+    ).rejects.toBeInstanceOf(PrismaForeignKeyError)
+
+    const UserPatch = createSchema(prisma.user, UserModel, { mode: "update", omit: [] })
+    await expect(
+      UserPatch.safeWrite({ id: 999_999, email: "ghost@b.com" }, ({ id, email }) =>
+        // this repo compiles with exactOptionalPropertyTypes: an optional key is spread in
+        prisma.user.update({ where: { id }, data: { ...(email !== undefined && { email }) } }),
+      ),
+    ).rejects.toBeInstanceOf(PrismaNotFoundError)
   })
 
   it('mode "update": the record excludes itself through the generated primary key', async () => {
