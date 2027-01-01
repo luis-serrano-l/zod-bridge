@@ -8,6 +8,20 @@ const dateTime = z.union([
   z.iso.datetime({ offset: true }).transform((value) => new Date(value)),
 ])
 
+// VarChar(n) / Char(n): at most n characters, counted as the database does (code points).
+const maxChars = (max: number) =>
+  z.string().superRefine((value, ctx) => {
+    if (value.length > max && [...value].length > max) {
+      ctx.addIssue({
+        code: "too_big",
+        maximum: max,
+        origin: "string",
+        inclusive: true,
+        input: value,
+      })
+    }
+  })
+
 export const UserModel = defineModel({
   name: "User",
   shape: {
@@ -42,7 +56,7 @@ export const ClassroomModel = defineModel({
   name: "Classroom",
   shape: {
     id: z.int().optional(),
-    joinCode: z.string(),
+    joinCode: maxChars(12),
     teacher: z.string(),
     room: z.string(),
   },

@@ -2,8 +2,13 @@ import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { type DmmfDatamodel, emitModels } from "../src/adapters/prisma/generator/emit.js"
+import {
+  type DmmfDatamodel,
+  type DmmfField,
+  emitModels,
+} from "../src/adapters/prisma/generator/emit.js"
 import { handleLine } from "../src/adapters/prisma/generator/rpc.js"
+import { ClassroomModel } from "./generated/zod-bridge.js"
 
 // The DMMF `prisma generate` hands a generator for prisma/schema.prisma (trimmed to what is read).
 const datamodel: DmmfDatamodel = {
@@ -166,6 +171,73 @@ export const LikeModel = defineModel({
 })`)
   })
 
+  it("VarChar(n) / Char(n) become a character limit where the database counts characters", () => {
+    type NativeType = NonNullable<DmmfField["nativeType"]> | null
+    const string = (name: string, nativeType: NativeType, rest: object = {}) =>
+      ({ name, kind: "scalar", type: "String", isRequired: true, nativeType, ...rest }) as const
+    const lengths: DmmfDatamodel = {
+      models: [
+        {
+          name: "A",
+          fields: [
+            string("code", ["VarChar", ["12"]]),
+            string("tag", ["Char", ["2"]], { isRequired: false }),
+            string("tags", ["VarChar", ["5"]], { isList: true }),
+            string("slug", ["VarChar", ["40"]], { hasDefaultValue: true }),
+            string("text", ["Text", []]),
+            string("open", ["VarChar", []]),
+            string("odd", ["VarChar", ["many"]]),
+            string("plain", null),
+            {
+              name: "n",
+              kind: "scalar",
+              type: "Int",
+              isRequired: true,
+              nativeType: ["Char", ["1"]],
+            },
+          ],
+        },
+      ],
+    }
+    for (const provider of ["postgresql", "mysql", "cockroachdb"]) {
+      const source = emitModels(lengths, { provider })
+      expect(source).toContain(`  shape: {
+    code: maxChars(12),
+    tag: maxChars(2).nullish(),
+    tags: z.array(maxChars(5)).optional(),
+    slug: maxChars(40).optional(),
+    text: z.string(),
+    open: z.string(),
+    odd: z.string(),
+    plain: z.string(),
+    n: z.int(),
+  },`)
+      expect(source.split("const maxChars = ")).toHaveLength(2)
+      expect(source.indexOf("const maxChars = ")).toBeLessThan(source.indexOf("export const"))
+    }
+    // SQL Server's VarChar(n) counts bytes, SQLite has no native types, unknown: no limit
+    for (const provider of ["sqlserver", "sqlite", undefined]) {
+      const source = emitModels(lengths, provider === undefined ? {} : { provider })
+      expect(source).not.toContain("maxChars")
+      expect(source).toContain("    code: z.string(),\n    tag: z.string().nullish(),\n")
+    }
+    // no such column: no helper
+    expect(emitModels(datamodel, { provider: "postgresql" })).not.toContain("maxChars")
+  })
+
+  it("the generated limit counts characters, as the database does, and reports too_big", async () => {
+    // tests/generated: `joinCode String @db.VarChar(12)`
+    const joinCode = ClassroomModel.shape.joinCode
+    expect(joinCode.safeParse("a".repeat(12)).success).toBe(true)
+    // 12 characters, 24 UTF-16 units: Postgres and MySQL store it in a VarChar(12)
+    expect(joinCode.safeParse("🎓".repeat(12)).success).toBe(true)
+    expect(joinCode.safeParse("🎓".repeat(13)).success).toBe(false)
+    expect(joinCode.safeParse("a".repeat(13)).error?.issues).toMatchObject([
+      { code: "too_big", maximum: 12, origin: "string", inclusive: true, path: [] },
+    ])
+    expect(joinCode.safeParse(12).error?.issues).toMatchObject([{ code: "invalid_type" }])
+  })
+
   it("defines dateTime once, after the imports, only when a model has a DateTime column", () => {
     expect(emitModels(datamodel)).not.toContain("dateTime")
     const source = emitModels({
@@ -295,6 +367,51 @@ describe("generator protocol", () => {
       expect(await readFile(output, "utf8")).toBe(
         emitModels(datamodel, { importPath: "../bridge.js" }),
       )
+    } finally {
+      await rm(dir, { recursive: true })
+    }
+  })
+
+  it("generate passes the datasource provider on: length limits only where they hold", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "zod-bridge-"))
+    const lengths: DmmfDatamodel = {
+      models: [
+        {
+          name: "A",
+          fields: [
+            {
+              name: "code",
+              kind: "scalar",
+              type: "String",
+              isRequired: true,
+              nativeType: ["VarChar", ["12"]],
+            },
+          ],
+        },
+      ],
+    }
+    try {
+      const run = async (datasources: unknown) => {
+        const output = join(dir, "out.ts")
+        await handleLine(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 4,
+            method: "generate",
+            params: {
+              generator: { output: { value: output } },
+              dmmf: { datamodel: lengths },
+              datasources,
+            },
+          }),
+        )
+        return readFile(output, "utf8")
+      }
+      expect(await run([{ provider: "postgres", activeProvider: "postgresql" }])).toContain(
+        "code: maxChars(12),",
+      )
+      expect(await run([{ activeProvider: "sqlserver" }])).toContain("code: z.string(),")
+      expect(await run(undefined)).toContain("code: z.string(),")
     } finally {
       await rm(dir, { recursive: true })
     }

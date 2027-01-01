@@ -16,6 +16,8 @@ export type DmmfField = {
   readonly isUpdatedAt?: boolean
   /** Column name when the field is `@map`ped. */
   readonly dbName?: string | null
+  /** `@db.VarChar(12)` → `["VarChar", ["12"]]`. */
+  readonly nativeType?: readonly [string, readonly string[]] | null
 }
 
 /** The slice of a DMMF model the emitter reads. */
@@ -55,9 +57,21 @@ export type DmmfDatamodel = {
 export type EmitOptions = {
   /** Module the generated file imports `defineModel` from. Default: `"zod-bridge/prisma"`. */
   readonly importPath?: string
+  /**
+   * The datasource's provider (`"postgresql"`, `"mysql"`, ...). Length limits
+   * are emitted only for the providers whose `VarChar(n)` counts characters.
+   */
+  readonly provider?: string
 }
 
 export const DEFAULT_IMPORT_PATH = "zod-bridge/prisma"
+
+/** Providers whose `VarChar(n)` / `Char(n)` hold n characters. SQL Server's hold n bytes. */
+const CHARACTER_LENGTH_PROVIDERS: ReadonlySet<string> = new Set([
+  "postgresql",
+  "mysql",
+  "cockroachdb",
+])
 
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/
 
@@ -74,6 +88,38 @@ const DATE_TIME = [
   "])",
 ].join("\n")
 
+/**
+ * A string of at most `max` characters, for `@db.VarChar(n)` / `@db.Char(n)`:
+ * input that would fail at the database as P2000 fails validation instead. It
+ * counts code points, as the database does (`z.string().max(n)` counts UTF-16
+ * units and would refuse n emoji), and reports Zod's own `too_big` issue.
+ * Emitted once per file, only when a model has such a column.
+ */
+const MAX_CHARS = [
+  "// VarChar(n) / Char(n): at most n characters, counted as the database does (code points).",
+  "const maxChars = (max: number) =>",
+  "  z.string().superRefine((value, ctx) => {",
+  "    if (value.length > max && [...value].length > max) {",
+  "      ctx.addIssue({",
+  '        code: "too_big",',
+  "        maximum: max,",
+  '        origin: "string",',
+  "        inclusive: true,",
+  "        input: value,",
+  "      })",
+  "    }",
+  "  })",
+].join("\n")
+
+/** The n of a `String` column declared `@db.VarChar(n)` / `@db.Char(n)`. */
+function charLimit(field: DmmfField): number | undefined {
+  if (field.kind !== "scalar" || field.type !== "String") return undefined
+  const [name, args] = field.nativeType ?? []
+  if (name !== "VarChar" && name !== "Char") return undefined
+  const size = args?.[0]
+  return size !== undefined && /^[1-9]\d*$/.test(size) ? Number(size) : undefined
+}
+
 /** Zod source for each Prisma scalar: what `prisma.model.create` accepts from JSON-like input. */
 const SCALARS: Readonly<Record<string, string>> = {
   String: "z.string()",
@@ -88,10 +134,15 @@ const SCALARS: Readonly<Record<string, string>> = {
 }
 
 /** Zod source for one field, `undefined` when the field has no column to validate. */
-function fieldSource(field: DmmfField, enums: ReadonlyMap<string, DmmfEnum>): string | undefined {
+function fieldSource(
+  field: DmmfField,
+  enums: ReadonlyMap<string, DmmfEnum>,
+  limits: boolean,
+): string | undefined {
   let base: string | undefined
   if (field.kind === "scalar") {
-    base = SCALARS[field.type]
+    const limit = limits ? charLimit(field) : undefined
+    base = limit === undefined ? SCALARS[field.type] : `maxChars(${limit})`
   } else if (field.kind === "enum") {
     const values = enums.get(field.type)?.values.map((value) => JSON.stringify(value.name))
     if (values !== undefined && values.length > 0) base = `z.enum([${values.join(", ")}])`
@@ -117,12 +168,13 @@ function modelSource(
   model: DmmfModel,
   enums: ReadonlyMap<string, DmmfEnum>,
   indexes: readonly DmmfIndex[],
+  limits: boolean,
 ): string {
   if (!IDENTIFIER.test(model.name)) {
     throw new Error(`zod-bridge: model name ${JSON.stringify(model.name)} is not an identifier`)
   }
   const fields = model.fields.flatMap((field) => {
-    const source = fieldSource(field, enums)
+    const source = fieldSource(field, enums, limits)
     return source === undefined ? [] : [{ field, source }]
   })
   const known = new Set(fields.map(({ field }) => field.name))
@@ -194,9 +246,16 @@ export function emitModels(datamodel: DmmfDatamodel, options: EmitOptions = {}):
     'import { z } from "zod"',
     `import { defineModel } from ${JSON.stringify(options.importPath ?? DEFAULT_IMPORT_PATH)}`,
   ].join("\n")
-  const models = datamodel.models.map((model) => modelSource(model, enums, datamodel.indexes ?? []))
+  const limits = CHARACTER_LENGTH_PROVIDERS.has(options.provider ?? "")
+  const models = datamodel.models.map((model) =>
+    modelSource(model, enums, datamodel.indexes ?? [], limits),
+  )
   const usesDateTime = datamodel.models.some((model) =>
     model.fields.some((field) => field.kind === "scalar" && field.type === "DateTime"),
   )
-  return `${[header, ...(usesDateTime ? [DATE_TIME] : []), ...models].join("\n\n")}\n`
+  const usesMaxChars =
+    limits &&
+    datamodel.models.some((model) => model.fields.some((field) => charLimit(field) !== undefined))
+  const helpers = [...(usesDateTime ? [DATE_TIME] : []), ...(usesMaxChars ? [MAX_CHARS] : [])]
+  return `${[header, ...helpers, ...models].join("\n\n")}\n`
 }

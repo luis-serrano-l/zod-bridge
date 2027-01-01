@@ -405,6 +405,25 @@ describe("createSchema — generated descriptors against real Postgres", () => {
     expect(ClassroomSchema.toZodIssues(caught)).toEqual(refine.error?.issues)
   })
 
+  it("@db.VarChar(12): the schema refuses what the database refuses, and nothing more", async () => {
+    const ClassroomSchema = createSchema(prisma.classroom, ClassroomModel, { omit: ["id"] })
+    const input = { teacher: "ada", room: "1" }
+
+    // 12 characters (24 UTF-16 units) fit the column; the schema counts as the database does
+    const emoji = await ClassroomSchema.parseAsync({ ...input, joinCode: "🎓".repeat(12) })
+    await expect(prisma.classroom.create({ data: emoji })).resolves.toMatchObject(emoji)
+
+    const tooLong = { ...input, joinCode: "a".repeat(13) }
+    const refine = await ClassroomSchema.safeParseAsync(tooLong)
+    expect(refine.error?.issues).toMatchObject([
+      { code: "too_big", maximum: 12, path: ["joinCode"] },
+    ])
+    // without the schema the write fails with an untyped P2000
+    await expect(prisma.classroom.create({ data: tooLong })).rejects.toMatchObject({
+      code: "P2000",
+    })
+  })
+
   it('a constraint with a custom database name (map: "...") is matched by that name', async () => {
     const ClassroomSchema = createSchema(prisma.classroom, ClassroomModel, {
       omit: ["id"],

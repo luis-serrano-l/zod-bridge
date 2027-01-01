@@ -21,6 +21,7 @@ type GenerateParams = {
     readonly config?: Readonly<Record<string, unknown>>
   }
   readonly dmmf: { readonly datamodel: DmmfDatamodel }
+  readonly datasources?: readonly { readonly activeProvider?: unknown }[] | null
 }
 
 async function generate(params: GenerateParams): Promise<void> {
@@ -32,8 +33,10 @@ async function generate(params: GenerateParams): Promise<void> {
     )
   }
   const importPath = params.generator.config?.["importPath"]
+  const provider = params.datasources?.[0]?.activeProvider
   const source = emitModels(params.dmmf.datamodel, {
     importPath: typeof importPath === "string" ? importPath : DEFAULT_IMPORT_PATH,
+    ...(typeof provider === "string" ? { provider } : {}),
   })
   await mkdir(dirname(output), { recursive: true })
   await writeFile(output, source)
